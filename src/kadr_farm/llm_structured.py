@@ -142,7 +142,7 @@ class StructuredLLMRouter:
         ]
         format_errors: list[str] = []
         import os as _os
-        _preferred = _os.getenv("KADR_LLM_JSON_MODE", "schema").strip().lower()
+        _preferred = _os.getenv("KADR_LLM_JSON_MODE", "object").strip().lower()
         format_mode = "json_object" if _preferred == "object" else "json_schema"
         _first_format = (
             {"type": "json_object"} if format_mode == "json_object"
