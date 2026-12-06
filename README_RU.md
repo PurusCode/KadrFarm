@@ -1,100 +1,28 @@
-# KadrFarm — пакет обновления Visual Story V2 Professional Renderer
+# KadrFarm — единая фабрика технологических видео
 
-Этот пакет добавляет отдельный браузерный композитор HTML/CSS/SVG и новый CLI. Старый `visual_renderer_v2.py`, старые команды и основной production pipeline не заменяются.
+KadrFarm объединяет исследование и отбор тем, подготовку сценария, смысловую раскадровку, двухпроходную визуальную режиссуру Visual Story 2.0, локальную озвучку Kokoro, разрешение медиаресурсов, профессиональный браузерный рендер, технический контроль качества и пакет ручной проверки перед публикацией.
 
-## Состав пакета
+## Основные контуры
 
-```text
-src/kadr_farm/
-  visual_professional_assets_v2.py
-  visual_professional_renderer_v2.py
-  visual_professional_pipeline_v2.py
-  visual_professional_cli.py
+- `kadr_farm.cli` — диагностика, Discovery, квотный учёт YouTube, редакторская панель и legacy production-команды.
+- `kadr_farm.semantic_cli` — прежний семантический production workflow (оставлен для совместимости).
+- `kadr_farm.unified_video_engine_v2` — строгий Visual Story V2 путь от проверенного storyboard JSON до MP4/QC.
+- `kadr_farm.project_orchestrator_v2` — полный project-level путь: выбранная тема → сценарий → редакторское одобрение → storyboard → Global/Scene Directors → CP-03 → Kokoro WAV → CP-06 → Professional Renderer → MP4/QC → release review.
 
-tests/
-  test_visual_professional_v2.py
+## Быстрая навигация
 
-examples/
-  visual_story_v2_professional_demo.json
+Полная инструкция по установке, конфигурации и запуску: `README_INSTALL_RU.md`. Архитектурный статус и обязательная приёмка: `docs/45_KADRFARM_PROJECT_WHOLE_STATUS_RU.md`. Unified engine: `docs/44_KADRFARM_CP06_UNIFIED_ENGINE_V2_RU.md`.
 
-docs/
-  VISUAL_STORY_V2_PROFESSIONAL_RENDERER_RU.md
+## Принципы безопасности производства
 
-pyproject.visual.patch
-```
+- Дикторская речь — самостоятельный канал объяснения; визуалы усиливают её и не подменяют факты.
+- Тайминг берётся из измеренных WAV, а не из оценки числа символов.
+- Visual Story plans валидируются строгими контрактами. Неподдерживаемые композиции и действия блокируются, а не теряются молча.
+- Внешние материалы требуют проверки прав и атрибуции.
+- Фактчекинг и редакторская приёмка обязательны; LLM-generated claims не считаются verified.
+- Автоматическая публикация в VK Видео/RuTube отключена.
+- Для unified run используется только `LLM_PRIMARY`; автоматический provider fallback не выполняется.
 
-## Установка в Windows
+## Установка
 
-1. Распакуй содержимое архива в корень `D:\my_projects\KadrFarm`, сохрани структуру папок.
-2. Из корня проекта примени патч зависимостей и CLI-команды:
-
-```powershell
-git apply .\pyproject.visual.patch
-```
-
-3. Установи Playwright и браузер Chromium:
-
-```powershell
-python -m pip install -e ".[visual]"
-python -m playwright install chromium
-```
-
-Если проект уже установлен в editable-режиме, команда выше обновит установку с новым extra.
-
-## Проверка
-
-```powershell
-python -m py_compile .\src\kadr_farm\visual_professional_assets_v2.py .\src\kadr_farm\visual_professional_renderer_v2.py .\src\kadr_farm\visual_professional_pipeline_v2.py .\src\kadr_farm\visual_professional_cli.py
-
-python -m pytest .\tests\test_visual_story_v2.py .\tests\test_visual_professional_v2.py -q
-```
-
-## Создание демонстрационного плана и видео
-
-Демо использует уже установленный Kokoro и Pixabay.
-
-### 1. Синтез речи
-
-```powershell
-python -m kadr_farm.visual_v2_cli tts `
-  .\examples\visual_story_v2_professional_demo.json `
-  --out-dir .\output\visual_v2_professional\audio_units `
-  --out-plan .\output\visual_v2_professional\plan_measured.json `
-  --speed 0.9
-```
-
-### 2. Проверка нового исполнителя
-
-```powershell
-python -m kadr_farm.visual_professional_cli validate `
-  .\output\visual_v2_professional\plan_measured.json
-```
-
-### 3. Рендеринг MP4
-
-```powershell
-python -m kadr_farm.visual_professional_cli render `
-  .\output\visual_v2_professional\plan_measured.json `
-  --out .\output\visual_v2_professional\demo.mp4 `
-  --clean-work
-```
-
-В демо предусмотрены три разных визуальных решения: фотография с типографической композицией, анимированная SVG-схема и фоновое видео с итоговым титром и счётчиком.
-
-## Что должно появиться
-
-- `demo.mp4` — H.264-видео с AAC-дорожкой речи;
-- `demo.contact.jpg` — контактный лист кадров;
-- `demo.audit.json` — список объектов, событий, источников медиа и результат ffprobe;
-- `demo_professional_work/` — HTML-композиции, промежуточные browser recordings, сегменты и master WAV.
-
-## Важно
-
-- Для демо нужен `PIXABAY_API_KEY` в существующем `.env`.
-- Для локальных материалов в пользовательских JSON-планах указывай абсолютные пути либо пути относительно расположения `plan_measured.json`.
-- Фактическая длительность речевых WAV измеряется; временная шкала shots округляется по общим границам кадров, чтобы не накапливать дрейф.
-- Браузер загружает медиа через контролируемые Playwright-маршруты. Видео не разворачивается в отдельные PNG-кадры.
-- При отсутствии или невозможности декодировать медиа рендер останавливается с ошибкой, а не подставляет случайную заглушку.
-- На первом этапе стыки shots остаются монтажными склейками. Смысловые переходы, 3D-сцены, частицы и forced alignment по словам ещё не реализованы.
-- Это отдельный исполнительный слой, а не уже готовая полностью автономная студия. Global Director пока не генерирует этот новый контракт автоматически.
-- Старый production pipeline остаётся нетронутым. Не переключай его на новый renderer до отдельной проверки.
+См. `README_INSTALL_RU.md`. Пакет не включает `.env`, `.git`, виртуальную среду и тяжёлые модели Kokoro/RUAccent. Существующие локальные файлы и секреты сохраняются отдельно.

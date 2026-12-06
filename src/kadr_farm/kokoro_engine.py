@@ -25,6 +25,10 @@ log = logging.getLogger(__name__)
 REPO_ID = "zaakirio/kokoro-ru"
 REPO_REVISION = "d649c57"
 VOICE = "dima"
+# SHA-256 values recorded by the accepted production benchmark for this exact
+# pinned repository revision and Dima ONNX package.
+MODEL_SHA256 = "e5bc91f0b15fa85886a82a4fb87e2345fc3de3e6025820a059dde215eb154071"
+VOICE_SHA256 = "e774e8859604164aa27c393fa4393c3a4ff2162d37911a39574551edbc801dcb"
 SAMPLE_RATE = 24_000
 MAX_IPA = 510
 CHUNK_PAUSE_SECONDS = 0.18
@@ -176,13 +180,6 @@ def load_runtime(settings: Any, threads: int) -> KokoroRuntime:
         "espeak-data/**", model_rel, "voices/dima.bin",
     ]
     model_root.mkdir(parents=True, exist_ok=True)
-    snapshot_download(
-        repo_id=REPO_ID,
-        revision=REPO_REVISION,
-        local_dir=str(model_root),
-        allow_patterns=allowed,
-        max_workers=4,
-    )
 
     model_path = model_root / model_rel
     voice_path = model_root / "voices" / "dima.bin"
@@ -193,9 +190,33 @@ def load_runtime(settings: Any, threads: int) -> KokoroRuntime:
         model_path, voice_path, model_config_path, kokoro_config_path,
         g2p_path, model_root / "espeak-data" / "ru_dict",
     ]
+    # The production models are large and intentionally stored outside source
+    # archives. If the pinned local installation is already complete, do not
+    # contact Hugging Face just to refresh metadata: KadrFarm must be able to
+    # synthesize speech offline with the verified local model set.
+    if not all(path.is_file() for path in required):
+        snapshot_download(
+            repo_id=REPO_ID,
+            revision=REPO_REVISION,
+            local_dir=str(model_root),
+            allow_patterns=allowed,
+            max_workers=4,
+        )
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
         raise FileNotFoundError("Не найдены файлы модели Kokoro: " + ", ".join(missing))
+    actual_model_sha = sha256_file(model_path)
+    actual_voice_sha = sha256_file(voice_path)
+    if actual_model_sha != MODEL_SHA256:
+        raise ValueError(
+            f"SHA-256 ONNX model mismatch for pinned {REPO_ID}@{REPO_REVISION}: "
+            f"{actual_model_sha}; expected {MODEL_SHA256}. The local model was not overwritten."
+        )
+    if actual_voice_sha != VOICE_SHA256:
+        raise ValueError(
+            f"SHA-256 Dima voice pack mismatch for pinned {REPO_ID}@{REPO_REVISION}: "
+            f"{actual_voice_sha}; expected {VOICE_SHA256}. The local voice pack was not overwritten."
+        )
 
     accent_required = [
         accent_root / "dictionary",

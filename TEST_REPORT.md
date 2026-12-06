@@ -102,3 +102,40 @@
 - Патч v0.2.2 изменяет выбор рода для известных женских единиц и минут, сохраняет тире и добавляет regression tests.
 - Локальный контейнерный прогон после патча: `PYTHONPATH=src pytest -q -rs` — **33 passed, 1 skipped**; `compileall` прошёл. Пропущен тест реальной библиотеки `num2words`, недоступной в контейнере.
 - **Не проверено:** запуск v0.2.2 в Windows с настоящим `num2words 0.5.14`, результат фактической нормализации и аудио. Не присваивать нормализатору статус принятого до этого прогона.
+
+
+---
+
+# Финальная проверка полного комплекта Unified Engine V2 — 27.11.2026
+
+Эта запись относится к текущему исходному пакету, в котором добавлен `project_orchestrator_v2.py`, новые тесты оркестратора и единая установка Visual Renderer. Более ранние исторические результаты выше не являются итоговым статусом текущего комплекта.
+
+- `python -m compileall -q src tests tools` — PASS.
+- `python -m pytest -q -rs` — **625 passed, 3 skipped, 0 failed** (15,35 секунды).
+- Пропуск `tests/test_text_normalization.py`: отсутствует реальный пакет `num2words` в изолированной среде; тест реальной зависимости ожидаемо пропущен.
+- Два пропуска browser-cache smoke tests (`tests/test_visual_professional_layout_v2.py`, `tests/test_visual_story_preview_v2.py`): эти тесты используют отдельный временный Playwright browser cache без Chromium. Остальные тесты браузерного рендера в основном cache прошли.
+- `PYTHONPATH=src python -m kadr_farm.project_orchestrator_v2 --help` — PASS; доступны команды `prepare` и `run`.
+- `tests/test_project_orchestrator_v2.py` — 6 passed; покрыты только primary provider, fingerprints/resume, редакторский approval gate, DRY RUN без побочных эффектов и ручной release-review package.
+- Реальный MWS probe: одна сцена `s_001`, один shot, Scene Director prompt v2.6 — passed согласно пользовательскому Windows логу. Это не является приёмкой всех сцен.
+- Реальный renderer smoke: один короткий 2,4-секундный MP4, 1920×1080, H.264/yuv420p, 25 fps, AAC 44,1 кГц; geometry QC passed. Это не является полным production E2E.
+
+**Не подтверждено этим отчётом:** полная многосценовая генерация через MWS, длительная Kokoro-озвучка на локальных весах, разрешение реальных Pixabay-ассетов, пользовательская проверка естественности голоса и просмотр финального ролика. Для статуса production-ready нужна сквозная приёмка на Windows с локальным `.env` и моделями. Автоматическая публикация выключена.
+
+## 2026-12-06 — CP-05 Scene Director v2.7 candidate (offline replay)
+
+- `python -m compileall -q src tests tools` — PASS.
+- `tests/test_visual_story_directors_v2.py` — **37 passed**.
+- Full suite, excluding the one browser-dependent legacy test
+  `test_media_production_synthesizes_each_exact_phrase_and_renders_fallback` —
+  **629 passed, 3 skipped, 1 deselected**.
+- Unfiltered full-suite run — **629 passed, 3 skipped, 1 failed**. The sole failure is
+  the same legacy media-render test attempting to launch a Playwright Chromium binary
+  absent from this isolated Linux audit container. This is an environment limitation,
+  not a CP-05 code assertion failure.
+- Regression replay uses the actual saved MWS `s_001` v2.6 response. The normalizer
+  corrects only uniquely grounded indices and unambiguous continuity references. The
+  response remains rejected while its ungrounded fabricated numeric overlay is present;
+  after an explicit editorial replacement with labelled placeholders, the frozen
+  SceneCompositionPlan contract passes.
+- No live MWS calls were made for v2.7. The completed Global v2.4 and seven storyboard
+  checkpoints are preserved; the new scene prompt version changes Scene task IDs only.

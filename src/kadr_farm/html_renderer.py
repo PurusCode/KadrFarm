@@ -251,7 +251,12 @@ def render_html_video(
                 record_video_size={"width": W, "height": H},
             )
             page = await context.new_page()
-            await page.goto(html_path.resolve().as_uri())
+            # Render the already-generated, self-contained document directly.
+            # Navigating to file:// can be blocked by managed Chromium URL policies
+            # even though no external resource is requested. set_content keeps the
+            # exact HTML/CSS/animation content and avoids the file-URL dependency.
+            html_document = html_path.read_text(encoding="utf-8")
+            await page.set_content(html_document, wait_until="load")
             await page.evaluate("document.fonts.ready")
             await page.wait_for_timeout(int((duration + 0.3) * 1000))
             await context.close()

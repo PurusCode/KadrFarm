@@ -1,0 +1,419 @@
+{
+  "schema_version": "2.0",
+  "scene_id": "s_001",
+  "scene_purpose": "Создать узнаваемую ситуацию и заинтриговать зрителя иллюзией точности ИИ.",
+  "source_text_sha256": "ef33be2a823637f059989f4c5e14ec5e487ed8ed104e87c0c9f3590471b39f44",
+  "shots": [
+    {
+      "shot_id": "shot_01",
+      "editorial_purpose": "Визуализировать процесс постановки вопросов пользователем, создавая ощущение привычного интерфейса чат-бота.",
+      "visual_summary": "Минималистичный интерфейс чата на темном фоне (#0F172A). В центре экрана последовательно появляются сообщения пользователя с вопросами о формуле, книге и законе. Текст появляется плавно, имитируя ввод.",
+      "speech_anchors": [
+        {
+          "anchor_id": "anchor_questions",
+          "source_scene_id": "s_001",
+          "char_start": 0,
+          "char_end": 178,
+          "text_excerpt": "Представь: ты спрашиваешь нейросеть, кто первым придумал известную формулу, в каком году вышла малоизвестная книга или где находится нужный пункт закона.",
+          "role": "subject"
+        }
+      ],
+      "composition": {
+        "layout_intent": "Центрированная композиция сообщений чата, создающая ощущение диалога. Сообщения пользователя прижаты к правому краю.",
+        "objects": [
+          {
+            "object_id": "chat_bg",
+            "continuity_id": "chat_interface",
+            "kind": "shape",
+            "role": "background",
+            "layer": {
+              "z_index": -1,
+              "region": "full_frame",
+              "anchor": "center",
+              "size": "full",
+              "overlap_policy": "opaque"
+            },
+            "appearance": {
+              "tone": "neutral",
+              "emphasis": "subtle",
+              "style_ref": null
+            },
+            "initial_state": "visible",
+            "entry_state": null,
+            "exit_state": "visible",
+            "tags": [
+              "background",
+              "interface"
+            ],
+            "content": {
+              "shape_type": "rectangle",
+              "direction": "none",
+              "fill_role": "surface",
+              "stroke_role": "none",
+              "stroke_weight": "normal",
+              "start_object_id": null,
+              "end_object_id": null
+            }
+          },
+          {
+            "object_id": "user_msg_1",
+            "continuity_id": null,
+            "kind": "text",
+            "role": "focal",
+            "layer": {
+              "z_index": 1,
+              "region": "center",
+              "anchor": "center",
+              "size": "medium",
+              "overlap_policy": "transparent"
+            },
+            "appearance": {
+              "tone": "neutral",
+              "emphasis": "normal",
+              "style_ref": "editorial_sans"
+            },
+            "initial_state": "hidden",
+            "entry_state": null,
+            "exit_state": "visible",
+            "tags": [
+              "user_query"
+            ],
+            "content": {
+              "text": "Кто первым придумал эту формулу?",
+              "semantic_role": "label",
+              "emphasis_spans": [],
+              "max_lines": 2,
+              "alignment": "right",
+              "hierarchy": "secondary",
+              "text_source_ref": null,
+              "source_refs": []
+            }
+          },
+          {
+            "object_id": "user_msg_2",
+            "continuity_id": null,
+            "kind": "text",
+            "role": "focal",
+            "layer": {
+              "z_index": 1,
+              "region": "center",
+              "anchor": "center",
+              "size": "medium",
+              "overlap_policy": "transparent"
+            },
+            "appearance": {
+              "tone": "neutral",
+              "emphasis": "normal",
+              "style_ref": "editorial_sans"
+            },
+            "initial_state": "hidden",
+            "entry_state": null,
+            "exit_state": "visible",
+            "tags": [
+              "user_query"
+            ],
+            "content": {
+              "text": "В каком году вышла эта книга?",
+              "semantic_role": "label",
+              "emphasis_spans": [],
+              "max_lines": 2,
+              "alignment": "right",
+              "hierarchy": "secondary",
+              "text_source_ref": null,
+              "source_refs": []
+            }
+          },
+          {
+            "object_id": "user_msg_3",
+            "continuity_id": null,
+            "kind": "text",
+            "role": "focal",
+            "layer": {
+              "z_index": 1,
+              "region": "center",
+              "anchor": "center",
+              "size": "medium",
+              "overlap_policy": "transparent"
+            },
+            "appearance": {
+              "tone": "neutral",
+              "emphasis": "normal",
+              "style_ref": "editorial_sans"
+            },
+            "initial_state": "hidden",
+            "entry_state": null,
+            "exit_state": "visible",
+            "tags": [
+              "user_query"
+            ],
+            "content": {
+              "text": "Где найти этот пункт закона?",
+              "semantic_role": "label",
+              "emphasis_spans": [],
+              "max_lines": 2,
+              "alignment": "right",
+              "hierarchy": "secondary",
+              "text_source_ref": null,
+              "source_refs": []
+            }
+          }
+        ],
+        "spatial_relationships": [
+          {
+            "from_object_id": "user_msg_2",
+            "to_object_id": "user_msg_1",
+            "relation": "below",
+            "reason": "Последовательность сообщений в чате"
+          },
+          {
+            "from_object_id": "user_msg_3",
+            "to_object_id": "user_msg_2",
+            "relation": "below",
+            "reason": "Последовательность сообщений в чате"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event_id": "ev_show_q1",
+          "target": {
+            "object_id": "user_msg_1",
+            "subtarget_id": null
+          },
+          "trigger": {
+            "kind": "speech_anchor",
+            "anchor_id": "anchor_questions"
+          },
+          "timing": {
+            "duration": "brief",
+            "easing": "ease_out",
+            "stagger": "none",
+            "allow_overlap": false,
+            "hold_until_anchor_id": null
+          },
+          "action": "appear"
+        },
+        {
+          "event_id": "ev_show_q2",
+          "target": {
+            "object_id": "user_msg_2",
+            "subtarget_id": null
+          },
+          "trigger": {
+            "kind": "speech_anchor",
+            "anchor_id": "anchor_questions"
+          },
+          "timing": {
+            "duration": "brief",
+            "easing": "ease_out",
+            "stagger": "sequential",
+            "allow_overlap": false,
+            "hold_until_anchor_id": null
+          },
+          "action": "appear"
+        },
+        {
+          "event_id": "ev_show_q3",
+          "target": {
+            "object_id": "user_msg_3",
+            "subtarget_id": null
+          },
+          "trigger": {
+            "kind": "speech_anchor",
+            "anchor_id": "anchor_questions"
+          },
+          "timing": {
+            "duration": "brief",
+            "easing": "ease_out",
+            "stagger": "sequential",
+            "allow_overlap": false,
+            "hold_until_anchor_id": null
+          },
+          "action": "appear"
+        }
+      ],
+      "continuity": {
+        "incoming": [],
+        "outgoing": [
+          {
+            "relation": "object",
+            "reference": {
+              "scene_id": "s_001",
+              "shot_id": "shot_01",
+              "object_id": "chat_bg"
+            },
+            "reason": "Интерфейс чата сохраняется для ответа ИИ",
+            "continuity_id": "chat_interface",
+            "entry_state": "visible",
+            "exit_state": "visible"
+          }
+        ]
+      },
+      "fallback_policy": {
+        "asset_miss": "revise_director_plan",
+        "unsupported_renderer_action": "block_execution",
+        "approved_visual_substitution": false
+      }
+    },
+    {
+      "shot_id": "shot_02",
+      "editorial_purpose": "Продемонстрировать «идеальный» ответ ИИ, который выглядит профессионально и убедительно.",
+      "visual_summary": "Слева от сообщений пользователя начинает плавно печататься ответ ИИ. Текст структурирован: жирный заголовок, список с датами и фамилиями, подчеркнутая ссылка. Цвет текста — светло-голубой (#38BDF8), создающий ощущение технологичности и чистоты.",
+      "speech_anchors": [
+        {
+          "anchor_id": "anchor_answer",
+          "source_scene_id": "s_001",
+          "char_start": 179,
+          "char_end": 338,
+          "text_excerpt": "В ответ получаешь красивый абзац: точные даты, фамилии, ссылка, уверенный тон. Выглядит так, будто перед тобой готовая справка.",
+          "role": "illustration"
+        }
+      ],
+      "composition": {
+        "layout_intent": "Ответ ИИ располагается слева, создавая визуальный баланс с вопросами пользователя. Текст печатается сверху вниз.",
+        "objects": [
+          {
+            "object_id": "chat_bg",
+            "continuity_id": "chat_interface",
+            "kind": "shape",
+            "role": "background",
+            "layer": {
+              "z_index": -1,
+              "region": "full_frame",
+              "anchor": "center",
+              "size": "full",
+              "overlap_policy": "opaque"
+            },
+            "appearance": {
+              "tone": "neutral",
+              "emphasis": "subtle",
+              "style_ref": null
+            },
+            "initial_state": "visible",
+            "entry_state": "visible",
+            "exit_state": "visible",
+            "tags": [
+              "background",
+              "interface"
+            ],
+            "content": {
+              "shape_type": "rectangle",
+              "direction": "none",
+              "fill_role": "surface",
+              "stroke_role": "none",
+              "stroke_weight": "normal",
+              "start_object_id": null,
+              "end_object_id": null
+            }
+          },
+          {
+            "object_id": "ai_response",
+            "continuity_id": "ai_text_block",
+            "kind": "text",
+            "role": "focal",
+            "layer": {
+              "z_index": 1,
+              "region": "left",
+              "anchor": "center",
+              "size": "large",
+              "overlap_policy": "transparent"
+            },
+            "appearance": {
+              "tone": "accent",
+              "emphasis": "normal",
+              "style_ref": "editorial_sans"
+            },
+            "initial_state": "hidden",
+            "entry_state": null,
+            "exit_state": "visible",
+            "tags": [
+              "ai_answer",
+              "hallucination_facade"
+            ],
+            "content": {
+              "text": "Согласно архивам 1924 года, данная концепция была впервые описана А. Смитом в работе «Основы структуры».\n\nКлючевые данные:\n• Дата: 12 мая 1924\n• Источник: National Library Archive\n• Ссылка: archive.org/smith_1924_foundations",
+              "semantic_role": "quote",
+              "emphasis_spans": [
+                {
+                  "char_start": 0,
+                  "char_end": 15,
+                  "text_excerpt": "Согласно архивам",
+                  "emphasis": "bold"
+                }
+              ],
+              "max_lines": 10,
+              "alignment": "left",
+              "hierarchy": "primary",
+              "text_source_ref": null,
+              "source_refs": []
+            }
+          }
+        ],
+        "spatial_relationships": [
+          {
+            "from_object_id": "ai_response",
+            "to_object_id": "chat_bg",
+            "relation": "inside",
+            "reason": "Ответ находится внутри интерфейса чата"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event_id": "ev_reveal_ai_text",
+          "target": {
+            "object_id": "ai_response",
+            "subtarget_id": null
+          },
+          "trigger": {
+            "kind": "speech_anchor",
+            "anchor_id": "anchor_answer"
+          },
+          "timing": {
+            "duration": "medium",
+            "easing": "linear",
+            "stagger": "none",
+            "allow_overlap": false,
+            "hold_until_anchor_id": null
+          },
+          "action": "reveal"
+        }
+      ],
+      "continuity": {
+        "incoming": [
+          {
+            "relation": "object",
+            "reference": {
+              "scene_id": "s_001",
+              "shot_id": "shot_01",
+              "object_id": "chat_bg"
+            },
+            "reason": "Сохранение фона интерфейса",
+            "continuity_id": "chat_interface",
+            "entry_state": "visible",
+            "exit_state": "visible"
+          }
+        ],
+        "outgoing": [
+          {
+            "relation": "contrast",
+            "reference": {
+              "scene_id": "s_002",
+              "shot_id": null,
+              "object_id": "ai_response"
+            },
+            "reason": "Уверенный текст в s_001 противопоставляется ошибке 404 в s_002",
+            "continuity_id": "ai_text_block",
+            "entry_state": "visible",
+            "exit_state": "removed"
+          }
+        ]
+      },
+      "fallback_policy": {
+        "asset_miss": "revise_director_plan",
+        "unsupported_renderer_action": "block_execution",
+        "approved_visual_substitution": false
+      }
+    }
+  ]
+}

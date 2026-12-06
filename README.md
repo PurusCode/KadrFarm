@@ -364,3 +364,16 @@ $env:PYTHONPATH = ".\src"
 ---
 
 **Правило обновления README:** README должен описывать фактически работающий код и подтверждённые проверки. При изменении установки, зависимостей, `.env`, команд CLI или критериев приёмки обновляйте соответствующие разделы, сохраняя исторические результаты отдельными записями. Не отмечайте этап 3 завершённым до полного производственного прогона и ручной приёмки полноценного ролика.
+
+## Visual Story 2.0: единый интеграционный кандидат
+
+На 27.11.2026 в локальной ветке подготовлен отдельный `kadr-farm-unified-v2` / модуль `kadr_farm.unified_video_engine_v2`. Он связывает Global + Scene Directors, детерминированный CP-03, измеренные Kokoro WAV, strict CP-06 adapter и существующий Professional Browser Renderer V2 в один run с recovery journal, audit, contact sheet и release gate. Это candidate, не переключённый production CLI. Для деталей и статуса acceptance см. `docs/44_KADRFARM_CP06_UNIFIED_ENGINE_V2_RU.md` и мастер-план `docs/35_KADRFARM_STAGE_I_MASTER_PLAN_RU.md`.
+
+Минимальная проверка и запуск (из корня проекта):
+
+```powershell
+python -m kadr_farm.unified_video_engine_v2 --storyboard .\path\to\storyboard.json --run-dir .\output\unified_runs\my_run --dry-run
+python -m kadr_farm.unified_video_engine_v2 --storyboard .\path\to\storyboard.json --run-dir .\output\unified_runs\my_run --execute
+```
+
+Выполнение требует явного подтверждения, MWS primary, локальных проверенных Kokoro/RUAccent assets и Playwright Chromium; Pixabay API key нужен, когда планы запрашивают стоковые image/video. Автоматическая публикация выключена. Полная многосценовая приёмка на целевой Windows-машине остаётся обязательной.

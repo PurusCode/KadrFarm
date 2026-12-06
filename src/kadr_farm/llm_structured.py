@@ -42,6 +42,72 @@ def _is_format_unsupported(exc: Exception) -> bool:
     return any(term in message for term in terms)
 
 
+class _StreamedMessage:
+    def __init__(self, content):
+        self.content = content
+        self.refusal = None
+        self.reasoning_content = None
+        self.thinking = None
+
+
+class _StreamedChoice:
+    def __init__(self, content, finish_reason):
+        self.message = _StreamedMessage(content)
+        self.finish_reason = finish_reason
+
+
+class _StreamedResponse:
+    def __init__(self, content, finish_reason, usage, response_id, created):
+        self.choices = [_StreamedChoice(content, finish_reason)]
+        self.id = response_id
+        self.created = created
+        self.usage = usage
+
+
+def _stream_collect(client, **params):
+    """Просит ответ потоком и обрывает его, если пошли одни пробелы.
+
+    Если клиент вернул готовый ответ (как в тестах) — отдаём его как есть.
+    """
+    from .llm_response_guard import WhitespaceRunMonitor
+
+    params = dict(params)
+    params["stream"] = True
+    params["stream_options"] = {"include_usage": True}
+    result = client.chat.completions.create(**params)
+    if hasattr(result, "choices"):
+        return result
+
+    monitor = WhitespaceRunMonitor(max_run=2000)
+    parts = []
+    finish = None
+    usage = None
+    response_id = None
+    created = None
+    try:
+        for chunk in result:
+            response_id = getattr(chunk, "id", response_id)
+            created = getattr(chunk, "created", created)
+            if getattr(chunk, "usage", None):
+                usage = chunk.usage
+            if chunk.choices:
+                choice = chunk.choices[0]
+                if getattr(choice, "finish_reason", None):
+                    finish = choice.finish_reason
+                delta = getattr(choice.delta, "content", None)
+                if delta:
+                    parts.append(delta)
+                    if monitor.feed(delta):
+                        finish = "whitespace_abort"
+                        break
+    finally:
+        try:
+            result.close()
+        except Exception:
+            pass
+    return _StreamedResponse("".join(parts), finish, usage, response_id, created)
+
+
 def _jsonable(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
@@ -75,22 +141,40 @@ class StructuredLLMRouter:
             {"role": "user", "content": user_prompt},
         ]
         format_errors: list[str] = []
-        format_mode = "json_schema"
+        import os as _os
+        _preferred = _os.getenv("KADR_LLM_JSON_MODE", "schema").strip().lower()
+        format_mode = "json_object" if _preferred == "object" else "json_schema"
+        _first_format = (
+            {"type": "json_object"} if format_mode == "json_object"
+            else {"type": "json_schema", "json_schema": {
+                "name": "semantic_pipeline_output", "strict": True, "schema": schema}}
+        )
+        if format_mode == "json_object":
+            messages = [
+                {"role": "system", "content": system_prompt +
+                 "\n\nОБЯЗАТЕЛЬНАЯ СХЕМА ОТВЕТА. Верни JSON со ВСЕМИ обязательными полями:\n" +
+                 json.dumps(schema, ensure_ascii=False)},
+                {"role": "user", "content": user_prompt},
+            ]
         try:
-            response = client.chat.completions.create(
+            response = _stream_collect(client, 
                 model=model_name, messages=messages, temperature=temperature,
                 max_tokens=max_tokens,
-                response_format={"type": "json_schema", "json_schema": {
-                    "name": "semantic_pipeline_output", "strict": True, "schema": schema
-                }},
+                response_format=_first_format,
             )
         except Exception as exc:
             if not _is_format_unsupported(exc):
                 raise
             format_errors.append(f"json_schema: {type(exc).__name__}: {exc}")
             format_mode = "json_object"
+            messages = [
+                {"role": "system", "content": system_prompt +
+                 "\n\nОБЯЗАТЕЛЬНАЯ СХЕМА ОТВЕТА. Верни JSON со ВСЕМИ обязательными полями:\n" +
+                 json.dumps(schema, ensure_ascii=False)},
+                {"role": "user", "content": user_prompt},
+            ]
             try:
-                response = client.chat.completions.create(
+                response = _stream_collect(client, 
                     model=model_name, messages=messages, temperature=temperature,
                     max_tokens=max_tokens, response_format={"type": "json_object"},
                 )
@@ -103,7 +187,7 @@ class StructuredLLMRouter:
                 format_mode = "prompt_only"
                 messages[0] = {"role": "system", "content": system_prompt +
                                "\nReturn only one valid JSON object. No Markdown."}
-                response = client.chat.completions.create(
+                response = _stream_collect(client, 
                     model=model_name, messages=messages,
                     temperature=temperature, max_tokens=max_tokens,
                 )

@@ -140,6 +140,40 @@ def _svg_shape(obj: VisualObject, accent: str) -> str:
     return f'<svg class="shape-svg" viewBox="0 0 1000 500" preserveAspectRatio="none" aria-hidden="true">{shape}</svg>'
 
 
+def _text_with_emphasis(raw: str, spans: list[dict[str, Any]]) -> str:
+    """Escape author text and apply only the four declared emphasis styles."""
+    if not spans:
+        return _esc(raw).replace("\n", "<br>")
+    ordered = sorted(spans, key=lambda item: int(item.get("char_start", -1)))
+    cursor = 0
+    parts: list[str] = []
+    classes = {
+        "bold": "text-emphasis-bold",
+        "accent": "text-emphasis-accent",
+        "underline": "text-emphasis-underline",
+        "highlight": "text-emphasis-highlight",
+    }
+    for span in ordered:
+        start = span.get("char_start")
+        end = span.get("char_end")
+        emphasis = str(span.get("emphasis", ""))
+        excerpt = span.get("text_excerpt")
+        if (
+            isinstance(start, bool) or not isinstance(start, int)
+            or isinstance(end, bool) or not isinstance(end, int)
+            or start < cursor or end <= start or end > len(raw)
+            or raw[start:end] != excerpt or emphasis not in classes
+        ):
+            raise ValueError("Text emphasis span failed exact runtime verification")
+        parts.append(_esc(raw[cursor:start]).replace("\n", "<br>"))
+        parts.append(
+            f'<span class="{classes[emphasis]}">{_esc(raw[start:end]).replace(chr(10), "<br>")}</span>'
+        )
+        cursor = end
+    parts.append(_esc(raw[cursor:]).replace("\n", "<br>"))
+    return "".join(parts)
+
+
 def _text_html(obj: VisualObject, palette: dict[str, str], style: dict[str, Any]) -> str:
     c, a = obj.content, obj.appearance
     raw = str(c.get("text", ""))
@@ -158,9 +192,12 @@ def _text_html(obj: VisualObject, palette: dict[str, str], style: dict[str, Any]
     line_height = _number(c.get("line_height"), 1.02, 0.8, 1.8)
     letter_spacing = _number(c.get("letter_spacing"), -1.2, -8, 24)
     transform = "uppercase" if c.get("uppercase") else "none"
-    text = _esc(raw)
-    # Explicit line breaks are retained; ordinary text wraps naturally.
-    text = text.replace("\n", "<br>")
+    text = _text_with_emphasis(raw, c.get("emphasis_spans") or [])
+    max_lines = c.get("max_lines")
+    line_clamp = (
+        f"display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:{int(max_lines)};overflow:hidden;"
+        if max_lines is not None else ""
+    )
     eyebrow_html = f'<div class="type-eyebrow">{_esc(eyebrow)}</div>' if eyebrow else ""
     subtitle_html = f'<div class="type-subtitle">{_esc(subtitle)}</div>' if subtitle else ""
     background = _color(a.get("background"), "#000000") if a.get("background") else "transparent"
@@ -174,6 +211,7 @@ def _text_html(obj: VisualObject, palette: dict[str, str], style: dict[str, Any]
         f'--type-valign:{valign};--type-font:{_esc(family)};--type-size:{size}px;'
         f'--type-weight:{weight};--type-line:{line_height};--type-track:{letter_spacing}px;'
         f'--type-transform:{transform};--type-italic:{italic};--type-shadow:{shadow};'
+        f'{line_clamp}'
         f'--body-font:{_esc(body_family)}">{eyebrow_html}'
         f'<div class="type-main">{text}</div>{subtitle_html}</div>'
     )
@@ -225,18 +263,22 @@ def _table_html(obj: VisualObject, palette: dict[str, str]) -> str:
     cols = c.get("columns") or []
     rows = c.get("rows") or []
     header = "".join(f'<th>{_esc(col.get("title", ""))}</th>' for col in cols)
+    header_html = f'<thead><tr>{header}</tr></thead>' if c.get("header_visible", True) else ""
     body_rows = []
     for index, row in enumerate(rows):
         cells = row.get("cells", []) if isinstance(row, dict) else row
+        row_class = ' class="row-highlight"' if isinstance(row, dict) and row.get("highlighted") else ""
         body_rows.append(
-            f'<tr data-row-index="{index}">' + "".join(
+            f'<tr data-row-index="{index}"{row_class}>' + "".join(
                 f'<td>{_esc(value)}</td>' for value in cells[:len(cols)]
             ) + "</tr>"
         )
+    disclosure = str(c.get("disclosure") or "").strip()
+    disclosure_html = f'<div class="table-disclosure">{_esc(disclosure)}</div>' if disclosure else ""
     return (
         '<div class="table-shell"><table class="editorial-table">'
-        f'<thead><tr>{header}</tr></thead><tbody>{"".join(body_rows)}</tbody>'
-        '</table></div>'
+        f'{header_html}<tbody>{"".join(body_rows)}</tbody>'
+        f'</table>{disclosure_html}</div>'
     )
 
 
@@ -384,14 +426,33 @@ def _graph_html(obj: VisualObject, palette: dict[str, str]) -> str:
         positions[str(node["node_id"])] = (px,py)
     edge_svg = []
     graph_marker = "graph_arrow_" + re.sub(r"[^A-Za-z0-9_-]", "_", obj.object_id)
+    relation_labels = {
+        "flows_to": "поток",
+        "depends_on": "зависит",
+        "produces": "создаёт",
+        "contains": "содержит",
+        "contrasts_with": "контраст",
+        "connects": "связь",
+    }
     for edge in edges:
         start, end = positions.get(str(edge.get("from"))), positions.get(str(edge.get("to")))
         if not start or not end:
             continue
+        relation = str(edge.get("relation", "connects"))
+        directed = relation in {"flows_to", "depends_on", "produces", "contains"}
+        marker = f' marker-end="url(#{graph_marker})"' if directed else ""
         edge_svg.append(
             f'<path class="graph-edge draw-path" d="M{start[0]:.1f},{start[1]:.1f} L{end[0]:.1f},{end[1]:.1f}" '
-            f'pathLength="1000" marker-end="url(#{graph_marker})"/>'
+            f'pathLength="1000"{marker}/>'
         )
+        label = str(edge.get("label") or relation_labels.get(relation, ""))
+        if label:
+            label_x = (start[0] + end[0]) / 2
+            label_y = (start[1] + end[1]) / 2 - 14
+            edge_svg.append(
+                f'<text class="graph-edge-label" x="{label_x:.1f}" y="{label_y:.1f}" '
+                f'text-anchor="middle">{_esc(label)}</text>'
+            )
     node_html = []
     for node in nodes:
         node_id = str(node["node_id"])
@@ -521,7 +582,7 @@ def _event_css(shot: Shot, event_offsets: dict[str, float] | None = None) -> tup
         ),
     )
     current_positions: dict[str, tuple[float, float]] = {}
-    current_scales: dict[str, float] = {}
+    current_scales: dict[str, tuple[float, float]] = {}
     seen_fill_properties: set[tuple[str, str]] = set()
 
     def fill_mode(target_id: str, property_key: str) -> str:
@@ -566,10 +627,18 @@ def _event_css(shot: Shot, event_offsets: dict[str, float] | None = None) -> tup
             mode = fill_mode(event.target_id, "position")
             animation = f"{name} {duration:.4f}s {easing} {delay:.4f}s {mode}"
         elif event.action == "scale":
-            factor = _number(p.get("factor"), 1.0, .1, 4)
-            from_factor = current_scales.get(event.target_id, 1.0)
-            keyframes.append(f"@keyframes {name}{{from{{scale:{from_factor:.4f}}}to{{scale:{factor:.4f}}}}}")
-            current_scales[event.target_id] = factor
+            if "scale_x" in p or "scale_y" in p:
+                scale_x = _number(p.get("scale_x"), 1.0, .1, 4)
+                scale_y = _number(p.get("scale_y"), 1.0, .1, 4)
+            else:
+                factor = _number(p.get("factor"), 1.0, .1, 4)
+                scale_x = scale_y = factor
+            from_x, from_y = current_scales.get(event.target_id, (1.0, 1.0))
+            keyframes.append(
+                f"@keyframes {name}{{from{{scale:{from_x:.4f} {from_y:.4f}}}"
+                f"to{{scale:{scale_x:.4f} {scale_y:.4f}}}}}"
+            )
+            current_scales[event.target_id] = (scale_x, scale_y)
             mode = fill_mode(event.target_id, "scale")
             animation = f"{name} {duration:.4f}s {easing} {delay:.4f}s {mode}"
         elif event.action == "highlight":
@@ -735,6 +804,11 @@ html.playing *{animation-play-state:running!important}
 .editorial-table{width:100%;border-collapse:separate;border-spacing:0;border-radius:16px;overflow:hidden;font-size:clamp(14px,1.3vw,26px);font-variant-numeric:tabular-nums;background:rgba(255,255,255,.035);box-shadow:0 18px 60px rgba(0,0,0,.2)}
 .editorial-table th{padding:22px 24px;text-align:left;background:rgba(255,255,255,.12);color:var(--accent);font-size:.82em;letter-spacing:.08em;text-transform:uppercase}
 .editorial-table td{padding:19px 24px;border-top:1px solid rgba(255,255,255,.1);color:#f2f4f7;font-weight:560}
+.editorial-table tr.row-highlight td{background:rgba(94,124,226,.22);color:#fff;font-weight:760}
+.table-disclosure{align-self:flex-end;margin-top:10px;color:#e8ba74;font-size:clamp(12px,.9vw,17px);font-weight:750;letter-spacing:.08em;text-transform:uppercase}
+.text-emphasis-bold{font-weight:900}.text-emphasis-accent{color:var(--accent)}
+.text-emphasis-underline{text-decoration:underline;text-decoration-thickness:.08em;text-underline-offset:.12em}
+.text-emphasis-highlight{background:rgba(94,124,226,.28);border-radius:.16em;padding:0 .12em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .editorial-table tr:nth-child(even) td{background:rgba(255,255,255,.035)}
 .chart-card{width:100%;height:100%;padding:24px 28px 18px;border-radius:22px;background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.018));border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 60px rgba(0,0,0,.2);display:flex;flex-direction:column;overflow:hidden}
 .chart-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;min-height:55px}
@@ -754,6 +828,7 @@ html.playing *{animation-play-state:running!important}
 .graph-edge{fill:none;stroke:var(--accent);stroke-width:5;stroke-linecap:round;opacity:.85;filter:drop-shadow(0 0 8px rgba(109,158,255,.25))}
 .graph-node{position:absolute;transform:translate(-50%,-50%);min-width:175px;max-width:31%;padding:22px 25px;border:1px solid rgba(255,255,255,.18);border-radius:16px;background:linear-gradient(145deg,#263548,#182536);box-shadow:0 18px 36px rgba(0,0,0,.3);text-align:center}
 .graph-node-title{font-size:clamp(17px,1.55vw,30px);font-weight:780;line-height:1.12;text-wrap:balance}.graph-node-subtitle{font-size:clamp(12px,.9vw,18px);color:var(--muted);margin-top:8px}
+.graph-edge-label{fill:rgba(245,247,250,.82);font:700 18px Arial,sans-serif;paint-order:stroke;stroke:#101827;stroke-width:6px;stroke-linejoin:round}
 .group-content{position:relative;width:100%;height:100%;overflow:visible}
 .engine-error{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#ff8f8f;background:rgba(80,0,0,.2);font:600 20px Arial}
 """

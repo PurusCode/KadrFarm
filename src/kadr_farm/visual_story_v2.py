@@ -270,9 +270,17 @@ class VisualEvent(StrictModel):
                     raise ValueError(f"move.{key} must be between 0 and 1")
 
         elif self.action == "scale":
-            factor = float(p.get("factor", 1.0))
-            if not 0.1 <= factor <= 4.0:
-                raise ValueError("scale.factor must be between 0.1 and 4.0")
+            if "scale_x" in p or "scale_y" in p:
+                if "scale_x" not in p or "scale_y" not in p:
+                    raise ValueError("scale requires both scale_x and scale_y")
+                scale_x = float(p["scale_x"])
+                scale_y = float(p["scale_y"])
+                if not 0.1 <= scale_x <= 4.0 or not 0.1 <= scale_y <= 4.0:
+                    raise ValueError("scale_x and scale_y must be between 0.1 and 4.0")
+            else:
+                factor = float(p.get("factor", 1.0))
+                if not 0.1 <= factor <= 4.0:
+                    raise ValueError("scale.factor must be between 0.1 and 4.0")
 
         elif self.action == "reveal_row":
             if int(p.get("row_index", -1)) < 0:

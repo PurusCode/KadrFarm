@@ -33,3 +33,12 @@ build/
 /editorial*.json
 
 data/audio/
+# локальные копии и архивы
+*.bak
+*.backup
+*.before_*
+KadrFarm_*/
+_KadrFarm_*/
+_architecture_checkpoint_package/
+SOURCE_PACKAGE_REPORT.json
+

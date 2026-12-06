@@ -40,6 +40,8 @@ visual = ["playwright>=1.50,<2"]
 kadr-farm = "kadr_farm.cli:main"
 kadr-farm-semantic = "kadr_farm.semantic_cli:main"
 kadr-farm-visual-pro = "kadr_farm.visual_professional_cli:main"
+kadr-farm-unified-v2 = "kadr_farm.unified_video_engine_v2:main"
+kadr-farm-project-v2 = "kadr_farm.project_orchestrator_v2:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

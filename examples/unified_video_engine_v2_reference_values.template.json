@@ -1,0 +1,11 @@
+{
+  "reference_values": {
+    "replace_with_authoring_value_ref": {
+      "display_value": "REPLACE_WITH_VERIFIED_DISPLAY_VALUE",
+      "label": "REPLACE_WITH_SHORT_LABEL",
+      "numeric_value": null,
+      "source_ref": "REPLACE_WITH_SOURCE_URL_OR_DOCUMENT_REFERENCE",
+      "verified": false
+    }
+  }
+}

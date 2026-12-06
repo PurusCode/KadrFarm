@@ -1,8 +1,8 @@
 # KadrFarm — главный план Stage I: Visual Story 2.0
 
-- **Версия документа:** 1.9
+- **Версия документа:** 2.0
 - **Дата создания:** 24.11.2026
-- **Дата обновления:** 26.11.2026
+- **Дата обновления:** 27.11.2026
 - **Рабочая ветка:** `feature/autonomous-video-engine-2`
 - **Исходная контрольная точка:** `414d08c9a4e8ef7748488e356d266ac62083be5a` (`Harden AutoFit dynamic state integrity`)
 - **Статус:** активный навигационный документ Stage I
@@ -362,17 +362,103 @@ tests/fixtures/visual_story_contract_v2/
 - **Документированное MWS API:** Chat Completions документирует `max_completion_tokens`, `reasoning_effort`, `stream` и `stream_options.include_usage`; reasoning supported values зависят от модели. Для каталожной `gemma-4-31b-it` опубликованы `none` и `medium`, но соответствие кастомного alias `video-farm-gemma-4-31b-test` базовой модели отдельно не подтверждено. Внешние ссылки: [Chat Completions](https://mws.ru/docs/cloud-platform/gpt/general/inference-text.html), [Reasoning](https://mws.ru/docs/cloud-platform/gpt/general/reasoning.html).
 - **Следующий шаг:** source-level corrective candidate и mock tests для параметров запроса, fingerprints и journal; затем отдельный контролируемый MWS experiment. Не увеличивать лимит и не подключать CP-05 к production до успешной Global/Scene acceptance.
 
+### CP-05 — corrective candidate v1.7 (27.11.2026; не принят)
+
+- **Исходное состояние:** входной source-review ZIP зафиксировал Git HEAD
+  `41b3e896a8d07e3cc947a5b3e0e99cefaabf3d42` (`Add unified video engine architecture`).
+  Четыре CP-05 source-файла v1.6 находятся локально как untracked; remote CP-05 кода
+  нет. `.env` и `.git` в архив не включались.
+- **Global MWS result:** prompt-only запрос с `max_completion_tokens=2500`,
+  `reasoning_effort=none`, без `response_format`; ответ `finish_reason=stop`,
+  8.91 s, 2 394 prompt tokens / 1 031 completion tokens. Штатный parser, Pydantic,
+  storyboard SHA-256 и exact scene coverage/order были независимо подтверждены offline.
+- **Scene MWS result v1.6:** один prompt-only запрос для `s_001`, `finish_reason=stop`,
+  16 145 prompt tokens / 1 997 completion tokens. Сеть и генерация завершились
+  штатно; ответ отклонён строгой локальной валидацией.
+- **Установленные причины:** (1) два дословных `text_excerpt` сопровождались
+  некорректными offsets: ожидались `[0,27)` и `[27,50)`, модель вернула `[0,24)` и
+  `[25,51)`; (2) событие `zoom` указывало на объект `ai_response_text` типа `text`,
+  тогда как frozen contract допускает `zoom` только для `image`/`video`.
+- **Candidate v1.7:** добавлен exact unique-substring offset normalizer с audit trail;
+  text excerpt не изменяется, fuzzy matching запрещён, repeated/missing excerpts
+  отклоняются. Scene prompt запрещает media-only actions на non-media objects.
+  Contract, production, CLI, runtime и renderer не изменялись. Новые версии:
+  `scene-director-v2.5`, `visual-story-validator-v2.0.3`.
+- **Инструмент проверки:** `run_kadrfarm_cp05_mws_prompt_only_scene_probe_v1_2.py`
+  повторно проверяет сохранённый Global Plan и отправляет ровно один Scene запрос
+  только после ручного подтверждения; Global не генерируется повторно.
+- **Проверки candidate v1.7:** `compileall` — PASS; CP-05 focused tests —
+  **30 passed**; полный suite — **589 passed, 3 skipped, 1 failed**. Единственный
+  failure — отсутствие Chromium executable для Playwright в среде аудита.
+  CP-05 Windows full-suite и реальный MWS v1.7 re-probe ещё не выполнены.
+- **Статус:** candidate v1.7 не принят; production path не затронут. Следующий шаг —
+  применить candidate в Windows checkout, выполнить Scene probe v1.2 для `s_001`,
+  затем полный sequential Global + Scene acceptance. CP-06 не начинается до закрытия CP-05.
+
+
+### CP-05 — corrective candidate v1.8 (27.11.2026; не принят)
+
+- **Основание:** получен полный диагностический журнал реального MWS Scene probe v1.2
+  для `s_001` из `cp05_mws_scene_probe_20261127T080851Z_61a35a06.zip`.
+- **Сетевой результат:** ровно один запрос к MWS Primary, `finish_reason=stop`, 16 343
+  prompt tokens и 2 176 completion tokens. Ответ полный; сетевого сбоя, обрыва и fallback нет.
+- **Результат strict validation:** отклонён по трём независимым несовместимостям:
+  `group.entry_state="fade_in"` (анимационное действие передано как состояние объекта);
+  `VisibilityEvent(action="reveal")` получил запрещённое поле `progress_intent`;
+  `approved_visual_substitution=true` совмещено с `asset_miss="retry_search"`, хотя
+  contract разрешает утверждённую подмену только с `alternative_asset` или
+  `revise_director_plan`.
+- **Speech anchor:** один дословный anchor с неверным концом `[0,48)` автоматически
+  пересчитан v1.7 normalizer в точный `[0,50)` без изменения excerpt. Другие ошибки
+  остались отклонёнными; валидация не ослаблялась.
+- **Offline replay:** исходный raw response сохранён как regression fixture без request,
+  endpoint или секретов. Три ошибки воспроизводятся; после явных семантических решений
+  (новый объект: `entry_state=null`; `reveal`: убрать неразрешённый `progress_intent`;
+  `retry_search`: `approved_visual_substitution=false`) тот же план проходит Pydantic и
+  `validate_scene_composition_plan`.
+- **Candidate v1.8:** только уточнение Scene Director prompt и bump
+  `scene-director-v2.6`, чтобы не переиспользовать rejected task cache. JSON/Pydantic
+  contract, validation policy, production path, CLI, renderer, TTS, FFmpeg и MWS
+  transport не меняются. Запрещены автоматическое удаление полей и автоматическое
+  исправление семантики.
+- **Проверки candidate v1.8 в первоначальном аудите:** `compileall` — PASS; CP-05 focused — **32 passed**.
+  Позднее Chromium-зависимый legacy HTML-renderer переведён на `page.set_content`, без изменения HTML/CSS/animation.
+  Установщик v1.8 на целевой Windows-машине прошёл DRY RUN и APPLY; CP-05 tests — **32 passed**.
+- **Фактический результат Windows/MWS от 27.11.2026:** после установки v1.8 повторный DRY RUN показал `scene-director-v2.6` (system prompt + schema 60 142 UTF-8 bytes), прежний Global Plan и одну сцену `s_001`. Реальный запрос завершился `Status: passed`, ровно 1 HTTP create(), 1 validated shot; production не запускалось. Сводка в `output/diagnostics/cp05_mws_scene_probe_20261127T084405Z_1dcb2bd8`.
+- **Ограничение результата:** это приёмка только одной сцены/одного shot. Полный CP-05 Global + все Scene plans на полном storyboard и continuity между всеми сценами ещё не принимались.
+- **Статус:** v1.8 прошёл реальный bounded Scene probe; CP-05 как полный многосценовый checkpoint остаётся открытым. Production path не переключать.
+
 ### CP-06 — Интеграция с Professional Renderer V2 через адаптер
 
-**Задача:** адаптировать утверждённый ExecutionPlan к существующему renderer, не заменяя его.
+**Исходная задача:** адаптировать утверждённый ExecutionPlan к существующему renderer, не заменяя его.
 
-**Критерий выхода:** ограниченная тестовая композиция проходит полный путь plan → compiler → adapter → V2 render → Preflight/AutoFit/Geometry QC; старый CLI и старые тесты остаются рабочими.
+**Candidate implementation от 27.11.2026:**
+
+- `src/kadr_farm/visual_story_runtime_adapter_v2.py` — side-effect-free strict adapter из frozen authoring bundle + CP-03 ExecutionPlan + измеренного `SpeechAlignmentManifest` в действующий runtime `VisualStoryPlan` V2. Проверяются SHA-256, точное покрытие речи, renderer/capabilities, asset request coverage, source references и совместимость объектов/событий.
+- `src/kadr_farm/visual_story_speech_adapter_v2.py` — построение непрерывных WAV units по авторским speech anchors. Каждый unit синтезируется Kokoro, проверяется как 24 kHz mono PCM16, измеряется и получает SHA-256; char offsets не переводятся во время пропорцией.
+- Неподдерживаемые capabilities, state transitions, overlap policies, вложенные media assets и неподтверждённые reference values блокируют run с явной диагностикой. Silent substitution запрещена.
+- Существующий `render_professional_plan()` используется без замены renderer. `html_renderer.py` теперь подаёт self-contained HTML через Playwright `page.set_content`, избегая зависимости от навигации `file://` в изолированных Chromium-средах.
+- `kokoro_engine.py` сверяет pinned Dima ONNX/voice SHA-256 для `zaakirio/kokoro-ru@d649c57`; при полном локальном наборе files модельный каталог не запрашивает повторно через Hugging Face. Неверные веса не перезаписываются автоматически.
+
+**Проверки candidate:**
+
+- `python -m compileall -q src tests tools` — PASS.
+- Полный набор перед упаковкой: **619 passed, 3 skipped, 0 failed**. Три skip: отсутствующий `num2words` и два browser-cache smoke, где изолированный pytest cache не содержит отдельный Playwright Chromium executable.
+- CP-05 targeted tests — **32 passed**; unified runner focused tests — **7 passed**; CP-06 runtime/speech adapter и combined CP-05/CP-06 focused suite ранее — **59 passed**.
+- Реальный mini-render: один shot, 2,400 s measured WAV test asset, Professional Browser Renderer V2, H.264 1920×1080/yuv420p/25 fps + AAC 44.1 kHz; preflight и geometry QC passed; контактный лист и ffprobe проверены.
+- Mini-render не является полным production E2E: WAV синтетический тестовый, MWS/Kokoro generation и внешние assets в этом smoke не запускались.
+
+**Статус:** CP-06 реализован как интеграционный candidate, но не принят на полном CP-05 bundle. Старый CLI и legacy production path сохранены. Отдельная многосценовая CP-07 проверка обязательна.
 
 ### CP-07 — Сквозная приёмка нового визуального пути
 
-**Задача:** выполнить ограниченный, затем многосценовый E2E с настоящими WAV и реальными media assets там, где они нужны.
+**Candidate workflow:** `src/kadr_farm/unified_video_engine_v2.py` предоставляет один bounded CLI-путь: storyboard → Global Director → все Scene Directors → CP-03 → Kokoro measured WAV → CP-06 → существующий Professional Renderer V2 → MP4/QC/release gate. Run journal сохраняет артефакты и cache fingerprints; `--resume` использует уже валидированные планы и не повторяет завершённые MWS tasks. Завершённый run повторно не рендерится.
 
-**Критерии:** соответствие речи, самостоятельная понятность дикторской дорожки, разнообразие и развитие визуального аргумента без искусственных квот, права на used media, стабильность resume, качество изображения, frame/audio sync, audit и контактный лист.
+**Публикация:** запрещена автоматически. Assets с неутверждёнными правами получают `release_status=review_required`; редакторский просмотр остаётся обязательным.
+
+**Оставшиеся критерии приёмки:** один настоящий многосценовый run на целевой Windows-машине с MWS и Kokoro, реальными Pixabay/local media, проверкой всех Scene plans/continuity, аудио и video sync, preflight всех shots, geometry QC, правами/атрибуцией, resume после прерывания, контактным листом и ручным редакторским просмотром. Проверку нужно повторить на содержательно другой теме до заявления о production-ready универсальности.
+
+**Статус:** CP-07 интеграционный кандидат и короткий renderer smoke пройдены; полноценная acceptance ещё не выполнена. Production CLI не переключать.
 
 Только после этого можно отдельно рассматривать подключение нового пути к production CLI. Автоматического переключения до отдельного решения нет.
 
@@ -469,11 +555,11 @@ tests/fixtures/visual_story_contract_v2/
 | CP-02: capability registry | **Завершён**; commit `0d1930dcd3d82b8767e55d94e09536ec90127eae`, push подтверждён |
 | CP-03: compiler dry-run | **Завершён**; commit `37feccdd6353a80b64b28fcfc9975abace94cd42`, push подтверждён |
 | CP-04: preview | **Завершён**; commit `bf7a9ffae75c638a5d38b72294e8fca95ddf14b2`, push подтверждён |
-| CP-05: Global/Scene Directors | **Локальный candidate v1.4; MWS acceptance не пройдена; remote-кода пока нет** |
-| CP-06: V2 renderer adapter | Не начат |
-| CP-07: E2E приёмка | Не начат |
+| CP-05: Global/Scene Directors | **v1.8: Global Plan offline-проверен; реальный MWS Scene probe `s_001` / 1 shot — passed. Полный многосценовый run и continuity acceptance ещё не выполнены** |
+| CP-06: V2 renderer adapter | **Candidate реализован: strict runtime adapter + anchor-led Kokoro speech adapter; focused tests и реальный one-shot renderer smoke passed. Полный bundle acceptance pending** |
+| CP-07: E2E приёмка | **Candidate unified CLI собран. Mini MP4 smoke passed; реальный многосценовый MWS + Kokoro + media + QC/resume run pending** |
 
-**Следующее разрешённое действие:** узкая corrective-итерация локального CP-05 candidate v1.4: привести параметры Chat Completions к документированному MWS API, сделать reasoning configuration явной и включить её в request fingerprint/journal, добавить mock-тесты фактического payload. После review выполнить один контролируемый MWS вызов; не увеличивать лимит токенов и не повторять тот же полный запрос вслепую. Authoring → runtime adapter остаётся задачей CP-06; production path не переключается до CP-07 и отдельного решения.
+**Следующее разрешённое действие:** установить Unified Engine V2 candidate package, найти фактический полный storyboard (`scenes[].id`, `scenes[].voice_text`) и выполнить единый `--dry-run`. Если все локальные prerequisites и storyboard проходят, один `--execute` запускает Global + все Scene Directors, measured Kokoro, CP-03, CP-06 и полный renderer/QC. При локальной ошибке продолжать тот же `--run-dir` с `--resume`; валидированные model tasks не оплачиваются повторно. Production path остаётся неизменным до полного CP-07 и отдельной редакторской приёмки.
 
 ## Appendix A. Ссылки на ключевые материалы
 

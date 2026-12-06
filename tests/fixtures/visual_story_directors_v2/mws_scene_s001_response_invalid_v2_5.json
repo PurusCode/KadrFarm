@@ -1,0 +1,241 @@
+{
+  "schema_version": "2.0",
+  "scene_id": "s_001",
+  "source_text_sha256": "32d21c5f45d4767e055437efe9d0816828fc21cd51c3a22bb4b64aa1f28d79cf",
+  "scene_purpose": "Проиллюстрировать обманчивую уверенность интерфейса нейросети через эстетику безупречного цифрового пространства.",
+  "shots": [
+    {
+      "shot_id": "shot_01",
+      "editorial_purpose": "Создать ощущение технологического совершенства и авторитетности, используя знакомый паттерн генерации текста ИИ.",
+      "visual_summary": "Центрированная композиция в стиле glassmorphism. На чистом светлом фоне располагается минималистичное окно чата. Мы видим, как в поле ответа быстро и плавно печатается текст, завершающийся мигающим курсором. Визуал подчеркивает стерильность и уверенность процесса.",
+      "speech_anchors": [
+        {
+          "anchor_id": "anchor_01",
+          "source_scene_id": "s_001",
+          "char_start": 0,
+          "char_end": 48,
+          "text_excerpt": "Нейросеть уверенно отвечает, даже когда ошибается.",
+          "role": "subject"
+        }
+      ],
+      "composition": {
+        "layout_intent": "Центральная симметрия. Фокус на текстовом блоке, который постепенно заполняется контентом, создавая динамику 'потока знаний'.",
+        "objects": [
+          {
+            "object_id": "bg_canvas",
+            "continuity_id": "canvas_main",
+            "kind": "shape",
+            "role": "background",
+            "layer": {
+              "z_index": -1,
+              "region": "full_frame",
+              "anchor": "center",
+              "size": "full",
+              "overlap_policy": "opaque"
+            },
+            "appearance": {
+              "tone": "neutral",
+              "emphasis": "subtle",
+              "style_ref": "minimalist_white"
+            },
+            "initial_state": "visible",
+            "entry_state": "visible",
+            "exit_state": "visible",
+            "tags": [
+              "background",
+              "clean"
+            ],
+            "content": {
+              "shape_type": "rectangle",
+              "direction": "none",
+              "fill_role": "surface",
+              "stroke_role": "none",
+              "stroke_weight": "normal",
+              "start_object_id": null,
+              "end_object_id": null
+            }
+          },
+          {
+            "object_id": "chat_window",
+            "continuity_id": "chat_ui",
+            "kind": "group",
+            "role": "focal",
+            "layer": {
+              "z_index": 1,
+              "region": "center",
+              "anchor": "center",
+              "size": "large",
+              "overlap_policy": "transparent"
+            },
+            "appearance": {
+              "tone": "neutral",
+              "emphasis": "normal",
+              "style_ref": "glassmorphism"
+            },
+            "initial_state": "visible",
+            "entry_state": "fade_in",
+            "exit_state": "visible",
+            "tags": [
+              "interface",
+              "ai_chat"
+            ],
+            "content": {
+              "child_object_ids": [
+                "ai_response_text",
+                "cursor_blink_obj"
+              ],
+              "local_layout": "layered",
+              "clip_policy": "none",
+              "transform_origin": "center"
+            }
+          },
+          {
+            "object_id": "ai_response_text",
+            "continuity_id": "response_content",
+            "kind": "text",
+            "role": "primary_media",
+            "layer": {
+              "z_index": 2,
+              "region": "center",
+              "anchor": "center",
+              "size": "medium",
+              "overlap_policy": "transparent"
+            },
+            "appearance": {
+              "tone": "neutral",
+              "emphasis": "normal",
+              "style_ref": "geometric_sans"
+            },
+            "initial_state": "hidden",
+            "entry_state": "visible",
+            "exit_state": "visible",
+            "tags": [
+              "typing",
+              "ai_text"
+            ],
+            "content": {
+              "text": "Конечно, я могу помочь вам с этим вопросом. Согласно имеющимся данным, этот процесс работает следующим образом...",
+              "semantic_role": "label",
+              "emphasis_spans": [],
+              "max_lines": 4,
+              "alignment": "left",
+              "hierarchy": "primary",
+              "text_source_ref": null,
+              "source_refs": []
+            }
+          },
+          {
+            "object_id": "cursor_blink_obj",
+            "continuity_id": "cursor_blink",
+            "kind": "shape",
+            "role": "decoration",
+            "layer": {
+              "z_index": 3,
+              "region": "center",
+              "anchor": "center",
+              "size": "tiny",
+              "overlap_policy": "transparent"
+            },
+            "appearance": {
+              "tone": "accent",
+              "emphasis": "normal",
+              "style_ref": "ai_blue"
+            },
+            "initial_state": "visible",
+            "entry_state": "visible",
+            "exit_state": "visible",
+            "tags": [
+              "motif",
+              "cursor"
+            ],
+            "content": {
+              "shape_type": "line",
+              "direction": "none",
+              "fill_role": "none",
+              "stroke_role": "accent",
+              "stroke_weight": "thick",
+              "start_object_id": null,
+              "end_object_id": null
+            }
+          }
+        ],
+        "spatial_relationships": [
+          {
+            "from_object_id": "chat_window",
+            "to_object_id": "bg_canvas",
+            "relation": "inside",
+            "reason": "Окно чата находится поверх общего фона"
+          },
+          {
+            "from_object_id": "ai_response_text",
+            "to_object_id": "chat_window",
+            "relation": "inside",
+            "reason": "Текст является частью интерфейса чата"
+          },
+          {
+            "from_object_id": "cursor_blink_obj",
+            "to_object_id": "ai_response_text",
+            "relation": "right_of",
+            "reason": "Курсор следует за печатающимся текстом"
+          }
+        ]
+      },
+      "events": [
+        {
+          "event_id": "ev_typing_start",
+          "target": {
+            "object_id": "ai_response_text",
+            "subtarget_id": null
+          },
+          "trigger": {
+            "kind": "speech_anchor",
+            "anchor_id": "anchor_01"
+          },
+          "timing": {
+            "duration": "medium",
+            "easing": "ease_in_out",
+            "stagger": "sequential",
+            "allow_overlap": false,
+            "hold_until_anchor_id": null
+          },
+          "action": "reveal",
+          "progress_intent": "to_complete"
+        }
+      ],
+      "continuity": {
+        "incoming": [],
+        "outgoing": [
+          {
+            "relation": "contrast",
+            "reference": {
+              "scene_id": "s_002",
+              "shot_id": null,
+              "object_id": "chat_ui"
+            },
+            "reason": "Переход от идеального интерфейса к деконструкции его достоверности",
+            "continuity_id": "chat_ui",
+            "entry_state": "visible",
+            "exit_state": "transformed"
+          },
+          {
+            "relation": "object",
+            "reference": {
+              "scene_id": "s_002",
+              "shot_id": null,
+              "object_id": "cursor_blink_obj"
+            },
+            "reason": "Сохранение ритмического мотива курсора",
+            "continuity_id": "cursor_blink",
+            "entry_state": "visible",
+            "exit_state": "visible"
+          }
+        ]
+      },
+      "fallback_policy": {
+        "approved_visual_substitution": true,
+        "asset_miss": "retry_search",
+        "unsupported_renderer_action": "block_execution"
+      }
+    }
+  ]
+}
