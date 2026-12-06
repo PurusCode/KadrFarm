@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 from .llm import LLMRouter
 from .common import parse_json_response
 from .production_recovery import ProductionJournal, fingerprint
+from .llm_response_guard import ModelOutputValidationError, guard_raw_response
 
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
@@ -280,6 +281,16 @@ class StructuredLLMRouter:
                 log.info("Structured LLM: %s / %s answered in %.1fs",
                          provider_name, model_name, time.monotonic() - started)
                 try:
+                    guard_raw_response(raw, metadata)
+                except ModelOutputValidationError as guard_error:
+                    if journal is not None and raw_artifact:
+                        journal.update_model_call(raw_artifact, {
+                            "status": "failed",
+                            "error_type": type(guard_error).__name__,
+                            "error": str(guard_error)[:4000],
+                        })
+                    raise
+                try:
                     result = schema_model.model_validate(parse_json_response(raw))
                     if journal is not None and raw_artifact:
                         journal.update_model_call(raw_artifact, {"status": "passed"})
@@ -340,6 +351,16 @@ class StructuredLLMRouter:
                             call_kind="repair",
                         )
                     try:
+                        guard_raw_response(repaired_raw, repaired_metadata)
+                    except ModelOutputValidationError as guard_error:
+                        if journal is not None and repair_artifact:
+                            journal.update_model_call(repair_artifact, {
+                                "status": "failed",
+                                "error_type": type(guard_error).__name__,
+                                "error": str(guard_error)[:4000],
+                            })
+                        raise
+                    try:
                         result = schema_model.model_validate(parse_json_response(repaired_raw))
                     except (ValidationError, ValueError, TypeError, json.JSONDecodeError) as repair_validation_error:
                         if journal is not None and repair_artifact:
@@ -380,6 +401,11 @@ class StructuredLLMRouter:
                     provider_name, model_name, type(exc).__name__,
                     time.monotonic() - started, exc,
                 )
+                if isinstance(exc, ModelOutputValidationError):
+                    raise StructuredLLMError(
+                        f"{provider_name}/{model_name}: non-repairable model output rejected; "
+                        f"repair and provider fallback were not attempted: {exc}"
+                    ) from exc
         raise StructuredLLMError(
             "Не удалось получить валидный структурированный ответ:\n" + "\n".join(failures)
         )
