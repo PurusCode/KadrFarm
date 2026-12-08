@@ -29,7 +29,9 @@ _LAST_API_REQUEST_AT = 0.0
 
 # Persistent CDN cooldown is stored outside individual output runs.
 PIXABAY_CDN_COOLDOWN_FILE = Path("data/cache/pixabay/cdn_cooldown.json")
-DEFAULT_CDN_COOLDOWN_SECONDS = 15 * 60
+DEFAULT_CDN_COOLDOWN_SECONDS = 30 * 60
+MAX_CDN_COOLDOWN_SECONDS = 6 * 60 * 60
+CDN_429_BACKOFF_WINDOW_SECONDS = 24 * 60 * 60
 
 
 class PixabayError(RuntimeError):
@@ -99,14 +101,25 @@ def _retry_after_delay(value: str | None, *, now: float | None = None) -> float 
         return None
 
 
-def _read_cdn_cooldown(*, now: float | None = None) -> dict[str, Any] | None:
+def _read_cdn_cooldown_state() -> dict[str, Any] | None:
+    """Read persisted CDN state even after expiry to retain repeated-429 history."""
     path = _cdn_cooldown_path()
     if not path.is_file():
         return None
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        until = float(payload.get("cooldown_until_epoch", 0))
     except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _read_cdn_cooldown(*, now: float | None = None) -> dict[str, Any] | None:
+    payload = _read_cdn_cooldown_state()
+    if payload is None:
+        return None
+    try:
+        until = float(payload.get("cooldown_until_epoch", 0))
+    except (TypeError, ValueError):
         return None
     current = time.time() if now is None else float(now)
     return payload if until > current else None
@@ -114,15 +127,35 @@ def _read_cdn_cooldown(*, now: float | None = None) -> dict[str, Any] | None:
 
 def _persist_cdn_cooldown(retry_after: str | None, *, host: str = "cdn.pixabay.com",
                           now: float | None = None) -> dict[str, Any]:
+    """Persist a conservative, escalating cooldown after each CDN HTTP 429."""
     current = time.time() if now is None else float(now)
-    delay = _retry_after_delay(retry_after, now=current)
-    if delay is None:
-        # Conservative local safety interval when the CDN omits Retry-After.
-        delay = float(DEFAULT_CDN_COOLDOWN_SECONDS)
-    delay = max(1.0, delay)
+    previous = _read_cdn_cooldown_state()
+    previous_observed = previous_until = 0.0
+    previous_count = 0
+    if previous and previous.get("reason") == "HTTP 429":
+        try:
+            previous_observed = float(previous.get("observed_at_epoch", 0))
+            previous_until = float(previous.get("cooldown_until_epoch", 0))
+            # Migrate legacy state files, which predate consecutive_429_count.
+            previous_count = max(1, int(previous.get("consecutive_429_count", 1)))
+        except (TypeError, ValueError):
+            previous_observed = previous_until = 0.0
+            previous_count = 0
+
+    if previous_count and 0 <= current - previous_observed <= CDN_429_BACKOFF_WINDOW_SECONDS:
+        consecutive_count = previous_count + 1
+    else:
+        consecutive_count = 1
+
+    exponential_delay = min(
+        float(DEFAULT_CDN_COOLDOWN_SECONDS) * (2 ** (consecutive_count - 1)),
+        float(MAX_CDN_COOLDOWN_SECONDS),
+    )
+    server_delay = _retry_after_delay(retry_after, now=current) or 0.0
+    # Retry-After: 0 still accompanies an actual 429: never retry immediately.
+    delay = max(exponential_delay, server_delay)
     path = _cdn_cooldown_path()
-    previous = _read_cdn_cooldown(now=current)
-    until = max(current + delay, float(previous.get("cooldown_until_epoch", 0)) if previous else 0.0)
+    until = max(current + delay, previous_until)
     payload = {
         "status": "cooldown",
         "scope": "pixabay_cdn",
@@ -130,6 +163,8 @@ def _persist_cdn_cooldown(retry_after: str | None, *, host: str = "cdn.pixabay.c
         "observed_at_epoch": current,
         "cooldown_until_epoch": until,
         "retry_after_header": str(retry_after)[:128] if retry_after is not None else None,
+        "consecutive_429_count": consecutive_count,
+        "backoff_seconds": delay,
         "reason": "HTTP 429",
     }
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -521,3 +521,77 @@ def test_semantic_unknown_asset_strategy_does_not_call_renderer(
         )
 
     assert not render_called
+
+# PIXABAY_CDN_429_BACKOFF_TESTS
+def test_pixabay_cdn_retry_after_zero_uses_local_minimum(tmp_path, monkeypatch):
+    monkeypatch.setattr(pixabay_media, "PIXABAY_CDN_COOLDOWN_FILE", tmp_path / "cooldown.json")
+    state = pixabay_media._persist_cdn_cooldown("0", host="cdn.example", now=1_000)
+    base = pixabay_media.DEFAULT_CDN_COOLDOWN_SECONDS
+    assert state["consecutive_429_count"] == 1
+    assert state["backoff_seconds"] == base
+    assert state["cooldown_until_epoch"] == 1_000 + base
+    assert pixabay_media._read_cdn_cooldown(now=1_001) is not None
+    assert pixabay_media._read_cdn_cooldown(now=1_001 + base) is None
+
+
+def test_pixabay_cdn_repeated_429_escalates_after_expiry(tmp_path, monkeypatch):
+    monkeypatch.setattr(pixabay_media, "PIXABAY_CDN_COOLDOWN_FILE", tmp_path / "cooldown.json")
+    base = pixabay_media.DEFAULT_CDN_COOLDOWN_SECONDS
+    first = pixabay_media._persist_cdn_cooldown("0", now=1_000)
+    second_time = first["cooldown_until_epoch"] + 60
+    second = pixabay_media._persist_cdn_cooldown("0", now=second_time)
+    assert second["consecutive_429_count"] == 2
+    assert second["backoff_seconds"] == base * 2
+    assert second["cooldown_until_epoch"] == second_time + base * 2
+
+
+def test_pixabay_cdn_backoff_resets_after_quiet_window(tmp_path, monkeypatch):
+    monkeypatch.setattr(pixabay_media, "PIXABAY_CDN_COOLDOWN_FILE", tmp_path / "cooldown.json")
+    base = pixabay_media.DEFAULT_CDN_COOLDOWN_SECONDS
+    first = pixabay_media._persist_cdn_cooldown("0", now=1_000)
+    repeated = pixabay_media._persist_cdn_cooldown("0", now=first["cooldown_until_epoch"] + 10)
+    reset_time = repeated["observed_at_epoch"] + pixabay_media.CDN_429_BACKOFF_WINDOW_SECONDS + 1
+    reset = pixabay_media._persist_cdn_cooldown("0", now=reset_time)
+    assert repeated["consecutive_429_count"] == 2
+    assert reset["consecutive_429_count"] == 1
+    assert reset["backoff_seconds"] == base
+
+
+def test_pixabay_cdn_honors_longer_server_retry_after(tmp_path, monkeypatch):
+    monkeypatch.setattr(pixabay_media, "PIXABAY_CDN_COOLDOWN_FILE", tmp_path / "cooldown.json")
+    state = pixabay_media._persist_cdn_cooldown("7200", now=1_000)
+    assert state["backoff_seconds"] == 7_200
+    assert state["cooldown_until_epoch"] == 8_200
+
+
+def test_pixabay_cdn_migrates_legacy_expired_429_state(tmp_path, monkeypatch):
+    path = tmp_path / "cooldown.json"
+    monkeypatch.setattr(pixabay_media, "PIXABAY_CDN_COOLDOWN_FILE", path)
+    path.write_text(json.dumps({
+        "status": "cooldown", "scope": "pixabay_cdn",
+        "observed_at_epoch": 1_000, "cooldown_until_epoch": 1_001,
+        "retry_after_header": "0", "reason": "HTTP 429",
+    }), encoding="utf-8")
+    state = pixabay_media._persist_cdn_cooldown("0", now=2_000)
+    assert state["consecutive_429_count"] == 2
+    assert state["backoff_seconds"] == pixabay_media.DEFAULT_CDN_COOLDOWN_SECONDS * 2
+
+def test_pixabay_cdn_backoff_caps_at_six_hours(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        pixabay_media,
+        "PIXABAY_CDN_COOLDOWN_FILE",
+        tmp_path / "cooldown.json",
+    )
+    now = 1_000
+    state = None
+
+    for _ in range(6):
+        state = pixabay_media._persist_cdn_cooldown("0", now=now)
+        now = state["cooldown_until_epoch"] + 1
+
+    assert state is not None
+    assert state["consecutive_429_count"] == 6
+    assert state["backoff_seconds"] == pixabay_media.MAX_CDN_COOLDOWN_SECONDS
+    assert state["cooldown_until_epoch"] == (
+        state["observed_at_epoch"] + pixabay_media.MAX_CDN_COOLDOWN_SECONDS
+    )
