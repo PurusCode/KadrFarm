@@ -127,3 +127,11 @@ Stage I не заменяет production pipeline и не является са�
 ## 11. Управление архитектурой
 
 Этот документ — целевой продуктовый ориентир. `docs/35_KADRFARM_STAGE_I_MASTER_PLAN_RU.md` управляет gates Stage I; `docs/36_VISUAL_STORY_2_CONTRACT_FREEZE_RU.md` — замороженным authoring contract. Продуктовая цель не отменяет технические контракты и safety gates. Изменение frozen contract требует отдельного решения, версии, тестов и checkpoint. Новый путь не подключается к production до выполнения acceptance gates.
+
+### 11.1. Внешние media providers и Asset Provenance
+
+Целевой движок использует единый Media Provider Router между режиссёрским `AssetRequest` и локальным asset-management/runtime. Provider adapters возвращают нормализованные candidates; отдельные relevance, technical и rights gates решают, можно ли использовать конкретный материал. Provenance связывает provider item, каноническую страницу, точную лицензию/версию, attribution, время получения, локальный путь и SHA-256 файла.
+
+Первая волна источников — Openverse и Europeana; далее рассматриваются Wikimedia Commons и NASA Images and Video Library. Нынешний Pixabay adapter, включая persisted cooldown/backoff, сохраняется до отдельной приёмки миграции. Результат API search не считается подтверждением прав или пригодности оригинального файла.
+
+MPR — параллельное направление и не является частью CP-05/CP-06/CP-07. Оно не меняет frozen authoring/runtime contracts и не подключается к production до отдельных MPR-06 и E2E acceptance. Полные контракты, license policy, throttling, downloader, recovery и roadmap приведены в `docs/49_KADRFARM_MEDIA_PROVIDER_ROUTER_SPEC_RU.md`.

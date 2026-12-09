@@ -77,3 +77,19 @@ v2.4 сохранены; не удалять `production_run` и `storyboard_rec
 После установки и тестов единый launcher должен переиспользовать seven storyboard
 checkpoints и Global v2.4; новая сцена `s_001` будет отдельной задачей v2.7, затем
 последовательно запрашиваются остальные scene plans.
+## Дополнение 09.12.2026 — Media Provider Router и EP001 recovery
+
+### Media Provider Router
+
+В рамках подготовки архитектурной спецификации MPR v0.1 владелец проекта выполнил ограниченные API smoke tests:
+
+- Openverse: OAuth client-credentials и image search вернули HTTP 200; получены три записи (две с CC BY 2.0 и одна CC0).
+- Europeana: Record API search с `X-Api-Key` вернул HTTP 200 (`success=true`), сообщил `totalResults=176343` и вернул три записи (две с CC BY 4.0 и одна CC0).
+
+Это только подтверждение доступа к API и получения metadata. Не подтверждены скачивание оригиналов, item-level права, полнота attribution, коммерческая допустимость, безопасный downloader или production-интеграция. Для Europeana перед production нужен подходящий Project API Key; условия и ограничения Openverse также должны быть проверены до production. Секреты и значения ключей в документ не включаются.
+
+Спецификация: `docs/49_KADRFARM_MEDIA_PROVIDER_ROUTER_SPEC_RU.md`. На текущем checkpoint MPR является архитектурным планом, не реализованным production-контуром. Pixabay остаётся текущим production-путём; commit `8529ac6` содержит persisted exponential backoff для HTTP 429. Нельзя обходить его через CDN hostname, proxy, mirror или дополнительные аккаунты.
+
+### Последнее подтверждённое состояние EP001
+
+Последний зафиксированный production recovery state: 45 сцен, 90/90 WAV проверены и повторно используются; 32 visual checkpoints сохранены до `s_015_b03`. Run остановился на `s_016/b01` после повторных Pixabay CDN HTTP 429. Последний записанный cooldown завершался 08.12.2026 16:28:28 (+03:00); в рамках этой спецификации новый production resume не выполнялся и его результат не заявляется. Существующие WAV, checkpoints, journals, storyboard и output directories должны сохраняться без изменений при работе над MPR.

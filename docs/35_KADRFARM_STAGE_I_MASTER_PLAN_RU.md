@@ -2,7 +2,7 @@
 
 - **Версия документа:** 2.0
 - **Дата создания:** 24.11.2026
-- **Дата обновления:** 27.11.2026
+- **Дата обновления:** 09.12.2026
 - **Рабочая ветка:** `feature/autonomous-video-engine-2`
 - **Исходная контрольная точка:** `414d08c9a4e8ef7748488e356d266ac62083be5a` (`Harden AutoFit dynamic state integrity`)
 - **Статус:** активный навигационный документ Stage I
@@ -560,6 +560,17 @@ tests/fixtures/visual_story_contract_v2/
 | CP-07: E2E приёмка | **Candidate unified CLI собран. Mini MP4 smoke passed; реальный многосценовый MWS + Kokoro + media + QC/resume run pending** |
 
 **Следующее разрешённое действие:** установить Unified Engine V2 candidate package, найти фактический полный storyboard (`scenes[].id`, `scenes[].voice_text`) и выполнить единый `--dry-run`. Если все локальные prerequisites и storyboard проходят, один `--execute` запускает Global + все Scene Directors, measured Kokoro, CP-03, CP-06 и полный renderer/QC. При локальной ошибке продолжать тот же `--run-dir` с `--resume`; валидированные model tasks не оплачиваются повторно. Production path остаётся неизменным до полного CP-07 и отдельной редакторской приёмки.
+
+## 11. Параллельное направление — Media Provider Router
+
+- **Статус:** архитектурная спецификация v0.1 подготовлена отдельно в `docs/49_KADRFARM_MEDIA_PROVIDER_ROUTER_SPEC_RU.md`; реализация не заявляется.
+- **Назначение:** единый слой поиска, нормализации, проверки прав, безопасной загрузки и provenance для внешних фото/видео providers.
+- **Первая очередь:** Openverse и Europeana; следующая очередь — Wikimedia Commons и NASA Images and Video Library. Существующий Pixabay path и его persisted cooldown/backoff сохраняются до отдельной production-интеграции.
+- **Подтверждённые smoke tests:** Openverse OAuth/search и Europeana Record API вернули HTTP 200 и metadata samples. Эти результаты подтверждают только доступность поиска; скачивание, проверка item-level rights, атрибуция и production acceptance не выполнены.
+- **Границы:** MPR — параллельное направление Asset Management. Оно не заменяет CP-05/CP-06/CP-07, не переключает production path, не ослабляет frozen contracts и не разрешает скрытый provider fallback.
+- **План:** MPR-01 contracts/policy → MPR-02 Openverse → MPR-03 Europeana → MPR-04 Commons/NASA → MPR-05 downloader/cache/recovery → MPR-06 production integration и E2E acceptance.
+- **Запреты:** никакого scraping, обхода 429 через зеркала/прокси/аккаунты, неизвестных лицензий в автоматическом production selection, Kandinsky/local generation или коммерческих providers до отдельной проверки условий и стоимости.
+- **Следующий шаг:** MPR-01 — отдельные типизированные contracts, provider interface и license policy с тестами; до этого production defaults не менять.
 
 ## Appendix A. Ссылки на ключевые материалы
 
