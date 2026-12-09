@@ -595,3 +595,107 @@ def test_pixabay_cdn_backoff_caps_at_six_hours(tmp_path, monkeypatch):
     assert state["cooldown_until_epoch"] == (
         state["observed_at_epoch"] + pixabay_media.MAX_CDN_COOLDOWN_SECONDS
     )
+
+# PIXABAY_PROVIDER_REQUEST_PACING_TESTS
+
+def test_pixabay_provider_request_pacing_enforces_five_second_interval(monkeypatch):
+    clock = {"now": 100.0}
+    sleeps = []
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    monkeypatch.setattr(pixabay_media.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(pixabay_media.time, "sleep", fake_sleep)
+    monkeypatch.setattr(pixabay_media, "_LAST_API_REQUEST_AT", 0.0)
+
+    assert pixabay_media.MIN_PROVIDER_REQUEST_INTERVAL_SECONDS == 5.0
+
+    pixabay_media._pace_provider_request()
+    assert sleeps == []
+
+    clock["now"] += 1.0
+    pixabay_media._pace_provider_request()
+
+    assert sleeps == [4.0]
+    assert pixabay_media._LAST_API_REQUEST_AT == 105.0
+
+
+def test_pixabay_uncached_search_uses_provider_request_pacing(tmp_path, monkeypatch):
+    paced = []
+
+    class FakeResponse:
+        status_code = 200
+        headers = {}
+
+        @staticmethod
+        def raise_for_status():
+            return None
+
+        @staticmethod
+        def json():
+            return {"hits": []}
+
+    monkeypatch.setattr(
+        pixabay_media,
+        "_pace_provider_request",
+        lambda: paced.append("search"),
+    )
+    monkeypatch.setattr(
+        pixabay_media.requests,
+        "get",
+        lambda *_args, **_kwargs: FakeResponse(),
+    )
+
+    settings = SimpleNamespace(cache_dir=tmp_path / "cache")
+    payload, cache_hit = pixabay_media._search_pixabay(
+        settings, "person using laptop", "photo", tmp_path / "media", "test-key"
+    )
+
+    assert payload == {"hits": []}
+    assert cache_hit is False
+    assert paced == ["search"]
+
+
+def test_pixabay_new_media_download_uses_provider_request_pacing(tmp_path, monkeypatch):
+    paced = []
+
+    class FakeResponse:
+        status_code = 200
+        headers = {"Content-Length": "2048"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        @staticmethod
+        def raise_for_status():
+            return None
+
+        @staticmethod
+        def iter_content(_chunk_size):
+            yield b"x" * 2048
+
+    monkeypatch.setattr(pixabay_media, "_raise_if_cdn_cooldown_active", lambda: None)
+    monkeypatch.setattr(
+        pixabay_media,
+        "_pace_provider_request",
+        lambda: paced.append("download"),
+    )
+    monkeypatch.setattr(
+        pixabay_media.requests,
+        "get",
+        lambda *_args, **_kwargs: FakeResponse(),
+    )
+
+    target = tmp_path / "new-photo.jpg"
+    pixabay_media._download_candidate(
+        "https://cdn.pixabay.com/sample.jpg", target, "test-key"
+    )
+
+    assert paced == ["download"]
+    assert target.is_file()
+    assert target.stat().st_size == 2048

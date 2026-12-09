@@ -11,6 +11,7 @@ import logging
 import math
 import re
 import time
+import threading
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 from pathlib import Path
@@ -24,8 +25,11 @@ MAX_SEARCH_QUERIES = 4
 MAX_DOWNLOAD_CANDIDATES = 5
 MAX_DOWNLOAD_ATTEMPTS = 2
 MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
-MIN_API_REQUEST_INTERVAL_SECONDS = 0.7  # at most ~86 uncached API calls per minute
+MIN_PROVIDER_REQUEST_INTERVAL_SECONDS = 5.0  # minimum start-to-start interval for every Pixabay HTTP request
+# Backward-compatible name retained for callers/tests using the old API-only constant.
+MIN_API_REQUEST_INTERVAL_SECONDS = MIN_PROVIDER_REQUEST_INTERVAL_SECONDS
 _LAST_API_REQUEST_AT = 0.0
+_REQUEST_PACING_LOCK = threading.Lock()
 
 # Persistent CDN cooldown is stored outside individual output runs.
 PIXABAY_CDN_COOLDOWN_FILE = Path("data/cache/pixabay/cdn_cooldown.json")
@@ -259,13 +263,20 @@ def _write_search_cache(path: Path, payload: dict[str, Any]) -> None:
     temporary.replace(path)
 
 
-def _pace_api_request() -> None:
+def _pace_provider_request() -> None:
+    """Enforce a thread-safe minimum interval between Pixabay HTTP request starts."""
     global _LAST_API_REQUEST_AT
-    now = time.monotonic()
-    delay = MIN_API_REQUEST_INTERVAL_SECONDS - (now - _LAST_API_REQUEST_AT)
-    if delay > 0:
-        time.sleep(delay)
-    _LAST_API_REQUEST_AT = time.monotonic()
+    with _REQUEST_PACING_LOCK:
+        now = time.monotonic()
+        delay = MIN_PROVIDER_REQUEST_INTERVAL_SECONDS - (now - _LAST_API_REQUEST_AT)
+        if delay > 0:
+            time.sleep(delay)
+        _LAST_API_REQUEST_AT = time.monotonic()
+
+
+def _pace_api_request() -> None:
+    """Backward-compatible alias for the provider-wide request pacer."""
+    _pace_provider_request()
 
 
 def _search_pixabay(settings: Any, query: str, kind: str, destination: Path,
@@ -287,7 +298,7 @@ def _search_pixabay(settings: Any, query: str, kind: str, destination: Path,
         params.update({"image_type": "photo", "min_width": 1280, "min_height": 720})
 
     try:
-        _pace_api_request()
+        _pace_provider_request()
         response = requests.get(endpoint, params=params, timeout=25)
         status = int(getattr(response, "status_code", 200))
         headers = getattr(response, "headers", {}) or {}
@@ -320,6 +331,7 @@ def _download_candidate(media_url: str, target: Path, api_key: str) -> None:
     for attempt in range(MAX_DOWNLOAD_ATTEMPTS):
         temporary.unlink(missing_ok=True)
         try:
+            _pace_provider_request()
             with requests.get(media_url, stream=True, timeout=60) as response:
                 status = int(getattr(response, "status_code", 200))
                 headers = getattr(response, "headers", {}) or {}
