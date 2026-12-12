@@ -1,7 +1,9 @@
 """Pixabay API adapter with compliant search caching and resilient downloads.
 
-The API response cache is kept for 24 hours. A 429 response is surfaced immediately;
-we never try alternate CDN URLs to evade a rate limit.
+The API response cache is kept for 24 hours. API and CDN HTTP 429 responses are
+tracked separately. Server-provided retry instructions are honored; when they are
+missing or zero, only a short bounded local backoff is used. A CDN 429 stops the
+current download series immediately; alternate CDN URLs are never tried to evade it.
 """
 from __future__ import annotations
 
@@ -10,12 +12,12 @@ import json
 import logging
 import math
 import re
-import time
 import threading
+import time
 from email.utils import parsedate_to_datetime
-from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Any, Iterable
+from urllib.parse import urlsplit
 
 import requests
 
@@ -31,28 +33,35 @@ MIN_API_REQUEST_INTERVAL_SECONDS = MIN_PROVIDER_REQUEST_INTERVAL_SECONDS
 _LAST_API_REQUEST_AT = 0.0
 _REQUEST_PACING_LOCK = threading.Lock()
 
-# Persistent CDN cooldown is stored outside individual output runs.
+# API and CDN cooldowns are intentionally independent: the API documentation's
+# rate-limit headers describe API calls, not media-file CDN downloads.
+PIXABAY_API_COOLDOWN_FILE = Path("data/cache/pixabay/api_cooldown.json")
 PIXABAY_CDN_COOLDOWN_FILE = Path("data/cache/pixabay/cdn_cooldown.json")
-DEFAULT_CDN_COOLDOWN_SECONDS = 30 * 60
-MAX_CDN_COOLDOWN_SECONDS = 6 * 60 * 60
+COOLDOWN_POLICY_VERSION = 2
+API_429_BACKOFF_SECONDS = (5, 10, 20, 40, 60)
+CDN_429_BACKOFF_SECONDS = (5, 10, 20, 40, 60)
+# Backward-compatible constants; their values now reflect the short policy.
+DEFAULT_CDN_COOLDOWN_SECONDS = CDN_429_BACKOFF_SECONDS[0]
+MAX_CDN_COOLDOWN_SECONDS = CDN_429_BACKOFF_SECONDS[-1]
+API_429_BACKOFF_WINDOW_SECONDS = 24 * 60 * 60
 CDN_429_BACKOFF_WINDOW_SECONDS = 24 * 60 * 60
 
 
 class PixabayError(RuntimeError):
     def __init__(self, message: str, *, status_code: int | None = None,
-                 retry_after: str | None = None):
+                 retry_after: str | None = None,
+                 rate_limit_remaining: str | None = None):
         super().__init__(message)
         self.status_code = status_code
         self.retry_after = retry_after
+        self.rate_limit_remaining = rate_limit_remaining
 
     @property
     def is_rate_limited(self) -> bool:
         return self.status_code == 429
 
 
-# ENGINE_2_4_CDN_GUARD
-# A CDN 429 is persisted across runs. The API's X-RateLimit-Reset header is deliberately
-# not interpreted here: Pixabay documents it for API quota responses, not CDN file URLs.
+# A CDN 429 is persisted separately from the API quota state.
 _CDN_LOG_REDACTION_PATTERN = re.compile(r"(?i)([?&]key=)[^&\s\"']+")
 
 
@@ -78,9 +87,17 @@ for _logger_name in ("urllib3.connectionpool", "requests.packages.urllib3.connec
         _pixabay_logger.addFilter(_PixabayLogRedactionFilter())
 
 
-def _cdn_cooldown_path() -> Path:
-    path = Path(PIXABAY_CDN_COOLDOWN_FILE)
+def _cooldown_path(configured: Path) -> Path:
+    path = Path(configured)
     return path if path.is_absolute() else Path.cwd() / path
+
+
+def _api_cooldown_path() -> Path:
+    return _cooldown_path(PIXABAY_API_COOLDOWN_FILE)
+
+
+def _cdn_cooldown_path() -> Path:
+    return _cooldown_path(PIXABAY_CDN_COOLDOWN_FILE)
 
 
 def _retry_after_delay(value: str | None, *, now: float | None = None) -> float | None:
@@ -105,9 +122,27 @@ def _retry_after_delay(value: str | None, *, now: float | None = None) -> float 
         return None
 
 
-def _read_cdn_cooldown_state() -> dict[str, Any] | None:
-    """Read persisted CDN state even after expiry to retain repeated-429 history."""
-    path = _cdn_cooldown_path()
+def _select_api_retry_header(retry_after: str | None, reset_after: str | None,
+                             *, now: float | None = None) -> str | None:
+    """Prefer a positive server delay, falling back from Retry-After to API reset."""
+    for value in (retry_after, reset_after):
+        delay = _retry_after_delay(value, now=now)
+        if delay is not None and delay > 0:
+            return str(value)
+    for value in (retry_after, reset_after):
+        if value is not None and str(value).strip():
+            return str(value)
+    return None
+
+
+def _write_cooldown_state(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
+def _read_cooldown_state(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
     try:
@@ -117,8 +152,58 @@ def _read_cdn_cooldown_state() -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def _read_cdn_cooldown(*, now: float | None = None) -> dict[str, Any] | None:
-    payload = _read_cdn_cooldown_state()
+def _bounded_backoff(backoff_steps: tuple[int, ...], consecutive_count: int) -> int:
+    index = max(0, min(int(consecutive_count) - 1, len(backoff_steps) - 1))
+    return int(backoff_steps[index])
+
+
+def _normalise_legacy_cdn_state(payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Migrate old fixed 30-minute/hour-scale CDN cooldowns to the short policy.
+
+    A positive Retry-After from the provider remains authoritative. Old local
+    backoff values (30 minutes, 1/2/4 hours, etc.) are not carried forward.
+    """
+    if payload is None:
+        return None
+    try:
+        policy_version = int(payload.get("cooldown_policy_version", 0))
+    except (TypeError, ValueError):
+        policy_version = 0
+    if policy_version >= COOLDOWN_POLICY_VERSION:
+        return payload
+
+    try:
+        observed = float(payload.get("observed_at_epoch", 0))
+        consecutive_count = max(1, int(payload.get("consecutive_429_count", 1)))
+    except (TypeError, ValueError):
+        return payload
+    if observed <= 0:
+        return payload
+
+    server_delay = _retry_after_delay(payload.get("retry_after_header"), now=observed) or 0.0
+    delay = server_delay if server_delay > 0 else _bounded_backoff(
+        CDN_429_BACKOFF_SECONDS, consecutive_count
+    )
+    migrated = dict(payload)
+    migrated.update({
+        "cooldown_until_epoch": observed + delay,
+        "backoff_seconds": delay,
+        "cooldown_policy_version": COOLDOWN_POLICY_VERSION,
+        "legacy_cooldown_migrated": True,
+    })
+    _write_cooldown_state(_cdn_cooldown_path(), migrated)
+    return migrated
+
+
+def _read_cdn_cooldown_state() -> dict[str, Any] | None:
+    return _normalise_legacy_cdn_state(_read_cooldown_state(_cdn_cooldown_path()))
+
+
+def _read_api_cooldown_state() -> dict[str, Any] | None:
+    return _read_cooldown_state(_api_cooldown_path())
+
+
+def _read_active_cooldown(payload: dict[str, Any] | None, *, now: float | None = None) -> dict[str, Any] | None:
     if payload is None:
         return None
     try:
@@ -129,21 +214,27 @@ def _read_cdn_cooldown(*, now: float | None = None) -> dict[str, Any] | None:
     return payload if until > current else None
 
 
+def _read_cdn_cooldown(*, now: float | None = None) -> dict[str, Any] | None:
+    return _read_active_cooldown(_read_cdn_cooldown_state(), now=now)
+
+
+def _read_api_cooldown(*, now: float | None = None) -> dict[str, Any] | None:
+    return _read_active_cooldown(_read_api_cooldown_state(), now=now)
+
+
 def _persist_cdn_cooldown(retry_after: str | None, *, host: str = "cdn.pixabay.com",
                           now: float | None = None) -> dict[str, Any]:
-    """Persist a conservative, escalating cooldown after each CDN HTTP 429."""
+    """Persist a short bounded cooldown after a CDN HTTP 429."""
     current = time.time() if now is None else float(now)
     previous = _read_cdn_cooldown_state()
-    previous_observed = previous_until = 0.0
+    previous_observed = 0.0
     previous_count = 0
     if previous and previous.get("reason") == "HTTP 429":
         try:
             previous_observed = float(previous.get("observed_at_epoch", 0))
-            previous_until = float(previous.get("cooldown_until_epoch", 0))
-            # Migrate legacy state files, which predate consecutive_429_count.
             previous_count = max(1, int(previous.get("consecutive_429_count", 1)))
         except (TypeError, ValueError):
-            previous_observed = previous_until = 0.0
+            previous_observed = 0.0
             previous_count = 0
 
     if previous_count and 0 <= current - previous_observed <= CDN_429_BACKOFF_WINDOW_SECONDS:
@@ -151,30 +242,64 @@ def _persist_cdn_cooldown(retry_after: str | None, *, host: str = "cdn.pixabay.c
     else:
         consecutive_count = 1
 
-    exponential_delay = min(
-        float(DEFAULT_CDN_COOLDOWN_SECONDS) * (2 ** (consecutive_count - 1)),
-        float(MAX_CDN_COOLDOWN_SECONDS),
-    )
     server_delay = _retry_after_delay(retry_after, now=current) or 0.0
-    # Retry-After: 0 still accompanies an actual 429: never retry immediately.
-    delay = max(exponential_delay, server_delay)
-    path = _cdn_cooldown_path()
-    until = max(current + delay, previous_until)
+    local_delay = _bounded_backoff(CDN_429_BACKOFF_SECONDS, consecutive_count)
+    # Retry-After: 0 or a missing/invalid header does not create a long local pause.
+    delay = server_delay if server_delay > 0 else float(local_delay)
     payload = {
         "status": "cooldown",
         "scope": "pixabay_cdn",
         "host": host,
         "observed_at_epoch": current,
-        "cooldown_until_epoch": until,
+        "cooldown_until_epoch": current + delay,
         "retry_after_header": str(retry_after)[:128] if retry_after is not None else None,
         "consecutive_429_count": consecutive_count,
         "backoff_seconds": delay,
+        "cooldown_policy_version": COOLDOWN_POLICY_VERSION,
         "reason": "HTTP 429",
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(path)
+    _write_cooldown_state(_cdn_cooldown_path(), payload)
+    return payload
+
+
+def _persist_api_cooldown(retry_after: str | None, *, rate_limit_remaining: str | None = None,
+                          now: float | None = None) -> dict[str, Any]:
+    """Persist API quota cooldown, honoring Pixabay's reset header in seconds."""
+    current = time.time() if now is None else float(now)
+    previous = _read_api_cooldown_state()
+    previous_observed = 0.0
+    previous_count = 0
+    if previous and previous.get("reason") == "HTTP 429":
+        try:
+            previous_observed = float(previous.get("observed_at_epoch", 0))
+            previous_count = max(1, int(previous.get("consecutive_429_count", 1)))
+        except (TypeError, ValueError):
+            previous_observed = 0.0
+            previous_count = 0
+
+    if previous_count and 0 <= current - previous_observed <= API_429_BACKOFF_WINDOW_SECONDS:
+        consecutive_count = previous_count + 1
+    else:
+        consecutive_count = 1
+
+    server_delay = _retry_after_delay(retry_after, now=current) or 0.0
+    local_delay = _bounded_backoff(API_429_BACKOFF_SECONDS, consecutive_count)
+    delay = server_delay if server_delay > 0 else float(local_delay)
+    payload = {
+        "status": "cooldown",
+        "scope": "pixabay_api",
+        "observed_at_epoch": current,
+        "cooldown_until_epoch": current + delay,
+        "retry_after_header": str(retry_after)[:128] if retry_after is not None else None,
+        "rate_limit_remaining": (
+            str(rate_limit_remaining)[:32] if rate_limit_remaining is not None else None
+        ),
+        "consecutive_429_count": consecutive_count,
+        "backoff_seconds": delay,
+        "cooldown_policy_version": COOLDOWN_POLICY_VERSION,
+        "reason": "HTTP 429",
+    }
+    _write_cooldown_state(_api_cooldown_path(), payload)
     return payload
 
 
@@ -184,9 +309,22 @@ def _raise_if_cdn_cooldown_active() -> None:
         return
     remaining = max(1, int(math.ceil(float(state["cooldown_until_epoch"]) - time.time())))
     raise PixabayError(
-        f"Pixabay CDN на паузе после HTTP 429; до следующей разрешённой попытки около {remaining} сек.",
+        f"Pixabay CDN получил HTTP 429; короткая пауза ещё около {remaining} сек.",
         status_code=429,
         retry_after=str(remaining),
+    )
+
+
+def _raise_if_api_cooldown_active() -> None:
+    state = _read_api_cooldown()
+    if not state:
+        return
+    remaining = max(1, int(math.ceil(float(state["cooldown_until_epoch"]) - time.time())))
+    raise PixabayError(
+        f"Pixabay API получил HTTP 429; до разрешённого повтора около {remaining} сек.",
+        status_code=429,
+        retry_after=str(remaining),
+        rate_limit_remaining=state.get("rate_limit_remaining"),
     )
 
 
@@ -286,6 +424,8 @@ def _search_pixabay(settings: Any, query: str, kind: str, destination: Path,
     if cached is not None:
         return cached, True
 
+    # Cached search results remain usable during API cooldown; only new API calls stop.
+    _raise_if_api_cooldown_active()
     endpoint = "https://pixabay.com/api/videos/" if kind == "video" else "https://pixabay.com/api/"
     params: dict[str, Any] = {
         "key": api_key,
@@ -303,10 +443,24 @@ def _search_pixabay(settings: Any, query: str, kind: str, destination: Path,
         status = int(getattr(response, "status_code", 200))
         headers = getattr(response, "headers", {}) or {}
         if status == 429:
+            retry_header = _select_api_retry_header(
+                headers.get("Retry-After"), headers.get("X-RateLimit-Reset")
+            )
+            remaining = headers.get("X-RateLimit-Remaining")
+            state = _persist_api_cooldown(
+                retry_header,
+                rate_limit_remaining=remaining,
+            )
+            wait_seconds = max(
+                1,
+                int(math.ceil(state["cooldown_until_epoch"] - state["observed_at_epoch"])),
+            )
             raise PixabayError(
-                "Pixabay API вернул 429 Too Many Requests",
+                f"Pixabay API вернул 429 Too Many Requests; следующий запрос разрешён "
+                f"примерно через {wait_seconds} сек.",
                 status_code=429,
-                retry_after=headers.get("Retry-After") or headers.get("X-RateLimit-Reset"),
+                retry_after=str(retry_header) if retry_header is not None else None,
+                rate_limit_remaining=str(remaining) if remaining is not None else None,
             )
         response.raise_for_status()
         payload = response.json()
@@ -339,9 +493,13 @@ def _download_candidate(media_url: str, target: Path, api_key: str) -> None:
                     retry_after = headers.get("Retry-After")
                     host = urlsplit(media_url).hostname or "cdn.pixabay.com"
                     state = _persist_cdn_cooldown(retry_after, host=host)
-                    wait_seconds = max(1, int(math.ceil(state["cooldown_until_epoch"] - state["observed_at_epoch"])))
+                    wait_seconds = max(
+                        1,
+                        int(math.ceil(state["cooldown_until_epoch"] - state["observed_at_epoch"])),
+                    )
                     raise PixabayError(
-                        f"CDN Pixabay вернул 429 Too Many Requests; пауза сохранена на {wait_seconds} сек.",
+                        f"CDN Pixabay вернул 429 Too Many Requests; короткая пауза "
+                        f"сохранена на {wait_seconds} сек.",
                         status_code=429,
                         retry_after=str(retry_after) if retry_after is not None else None,
                     )
@@ -427,6 +585,7 @@ def fetch_pixabay(settings: Any, query: str | Iterable[str], kind: str,
 
     Search JSON is cached for 24 hours. A CDN 429 stops immediately; ordinary candidate
     download failures permit trying another ranked candidate, up to a small fixed limit.
+    API and CDN rate-limit cooldowns are tracked independently.
     """
     api_key = str(getattr(settings, "pixabay_api_key", "") or "").strip()
     if not api_key:
